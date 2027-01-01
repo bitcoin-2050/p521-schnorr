@@ -1,5 +1,7 @@
 # bitcoin2050-p521-schnorr
 
+[![tests](https://github.com/bitcoin-2050/p521-schnorr/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/bitcoin-2050/p521-schnorr/actions/workflows/tests.yml) [![license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/bitcoin-2050/p521-schnorr/blob/main/LICENSE)
+
 ![bitcoin2050-p521-schnorr signs a file with a key of 66 bytes on the curve P-521: the signature has 131 bytes.](https://bitcoin2050.org/pictures/p521-schnorr/cover.svg)
 
 Schnorr signatures on the curve P-521, in C: keys of 66 bytes, signatures of 131. One source file to compile, no dependency, no memory allocation: 360 KB of code and tables, and 9 KB of stack to verify. It follows draft 6 of [libp521](https://github.com/Roasbeef/libp521), a proposal for Bitcoin.
