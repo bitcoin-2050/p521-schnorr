@@ -337,10 +337,11 @@ static P521_NEVER_INLINE void p521_frost_respond(p521_scalar *share, const p521_
 }
 
 /* Makes a share and checks it. `cause` says why a share just made is not good. */
-static p521_schnorr_status p521_frost_make_share(p521_scalar *share, const p521_schnorr_frost_session *session,
-                                                 const p521_schnorr_frost_secret_nonce *secret_nonce,
-                                                 const p521_schnorr_frost_key_share *key_share,
-                                                 p521_schnorr_status *cause) {
+static P521_NEVER_INLINE p521_schnorr_status p521_frost_make_share(p521_scalar *share,
+                                                                   const p521_schnorr_frost_session *session,
+                                                                   const p521_schnorr_frost_secret_nonce *secret_nonce,
+                                                                   const p521_schnorr_frost_key_share *key_share,
+                                                                   p521_schnorr_status *cause) {
     /* Zero is a nonce that was wiped, or never made. */
     if (p521_secret_words_are_zero(secret_nonce->internal_hiding_words)) {
         return P521_SCHNORR_FROST_NONCE_ALREADY_USED;

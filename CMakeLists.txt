@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.16)
 string(COMPARE EQUAL "${CMAKE_BUILD_TYPE}$ENV{CMAKE_BUILD_TYPE}" "" BITCOIN2050_P521_SCHNORR_NO_TYPE_WAS_CHOSEN)
 
 project(bitcoin2050_p521_schnorr
-  VERSION 1.1.0
+  VERSION 1.1.1
   DESCRIPTION "Schnorr signatures on the curve P-521, in C99"
   HOMEPAGE_URL "https://bitcoin2050.org"
   LANGUAGES C
@@ -73,8 +73,17 @@ else()
   set_target_properties(bitcoin2050_p521_schnorr PROPERTIES C_VISIBILITY_PRESET hidden)
 endif()
 
+# Compiles a target without the 128-bit integers of the compiler. Clang 14, at -O3 on x86-64, then makes a program whose
+# products are wrong; with this option they are right.
+function(bitcoin2050_p521_schnorr_use_portable_int128 target)
+  target_compile_definitions(${target} PRIVATE P521_SCHNORR_PORTABLE_INT128)
+  if(CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_C_COMPILER_VERSION MATCHES "^14\\." AND NOT MSVC)
+    target_compile_options(${target} PRIVATE -fno-strict-aliasing)
+  endif()
+endfunction()
+
 if(BITCOIN2050_P521_SCHNORR_PORTABLE_INT128)
-  target_compile_definitions(bitcoin2050_p521_schnorr PRIVATE P521_SCHNORR_PORTABLE_INT128)
+  bitcoin2050_p521_schnorr_use_portable_int128(bitcoin2050_p521_schnorr)
 endif()
 
 if(MSVC)
@@ -167,7 +176,7 @@ function(bitcoin2050_p521_schnorr_add_internal_program name source)
     target_compile_options(${name} PRIVATE -Wno-unused-function)
   endif()
   if(BITCOIN2050_P521_SCHNORR_PORTABLE_INT128)
-    target_compile_definitions(${name} PRIVATE P521_SCHNORR_PORTABLE_INT128)
+    bitcoin2050_p521_schnorr_use_portable_int128(${name})
   endif()
 endfunction()
 

@@ -3,7 +3,7 @@
 
 import re
 
-from step import Memory, Next, Step, Sum, Unreadable, number_of, operands_of
+from step import WORD_BYTES, Equality, Memory, Next, Step, Sum, Unreadable, number_of, operands_of
 
 STACK_POINTER = "rsp"
 # How Linux, macOS and the BSDs call a function.
@@ -11,7 +11,7 @@ ARGUMENTS = ("rdi", "rsi", "rdx", "rcx", "r8", "r9")
 ANSWER = "rax"
 KEPT_BY_CALLS = frozenset(("rbx", "rbp", "rsp", "r12", "r13", "r14", "r15"))
 
-WORD_BYTES, VECTOR_BYTES = 8, 16
+HALF_BYTES, VECTOR_BYTES = 4, 16
 PARTS_OF_REGISTERS = {
     part: whole
     for whole, parts in {
@@ -36,6 +36,9 @@ SIZES_OF_LAST_LETTERS = {"b": 1, "w": 2, "l": 4}
 
 
 LOW_HALF = re.compile(r"%(e[a-z]{2}|r\d+d)")
+# The zero flag tells whether what these ones give is zero.
+SUMS = ("add", "sub", "inc", "dec")
+JUMPS_ON_AN_EQUALITY = {"je": True, "jz": True, "jne": False, "jnz": False}
 
 
 def whole_register(operand):
@@ -46,6 +49,11 @@ def whole_register(operand):
     if re.fullmatch(r"[xyz]mm\d+", name):
         return "x" + name[1:]
     return PARTS_OF_REGISTERS.get(name, name)
+
+
+def is_whole_or_half(operand):
+    """Whether what is written there replaces the register. A byte or two would leave the others as they were."""
+    return operand == "%" + whole_register(operand) or LOW_HALF.fullmatch(operand) is not None
 
 
 def address_of(operand):
@@ -93,7 +101,8 @@ def jump_of(text, name, operands):
     if name in ("jrcxz", "jecxz"):
         return Step(text, reads=("rcx",), next=Next.BRANCH, label=target)
     if name.startswith("j"):
-        return Step(text, reads_flags=True, next=Next.BRANCH, label=target)
+        return Step(text, reads_flags=True, next=Next.BRANCH, label=target,
+                    jumps_when_equal=JUMPS_ON_AN_EQUALITY.get(name))
     return None
 
 
@@ -101,7 +110,7 @@ def sum_of(name, operands):
     """The result of an instruction as a sum of registers, or nothing when it is not one."""
     family = family_of(name)
     source, target = operands[0], operands[-1]
-    if not target.startswith("%") or is_vector(target):
+    if not target.startswith("%") or is_vector(target) or not is_whole_or_half(target):
         return None
     itself = whole_register(target)
     if len(operands) == 1:
@@ -119,6 +128,20 @@ def sum_of(name, operands):
         return None
     other = whole_register(source)
     return {"mov": Sum(((other, 1),)), "add": Sum(((itself, 1), (other, 1)))}.get(family)
+
+
+def equality_of(name, operands):
+    """What the zero flag tells of a register, after a comparison with a number or after a sum."""
+    family, register = family_of(name), operands[-1] if operands else ""
+    if not register.startswith("%") or is_vector(register) or not is_whole_or_half(register):
+        return None
+    number = None
+    if family in SUMS or (family == "test" and operands[0] == register):
+        number = 0
+    elif family == "cmp" and operands[0].startswith("$"):
+        number = number_of(operands[0])
+    size_bytes = HALF_BYTES if LOW_HALF.fullmatch(register) else WORD_BYTES
+    return None if number is None else Equality(whole_register(register), number, size_bytes)
 
 
 def push_and_pop(text, name, operands):
@@ -214,8 +237,8 @@ def computing_step(text, name, operands):
     loads = stores = None
     for position, operand in enumerate(operands):
         is_result = position == len(operands) - 1 and not only_compares and not is_a_wide_pair
-        # The product of mulx has two registers.
-        is_result = is_result or (name.startswith("mulx") and position == len(operands) - 2)
+        # The product of mulx has two registers, and xchg changes both of its operands.
+        is_result = is_result or (name.startswith(("mulx", "xchg")) and position == len(operands) - 2)
         is_read = not (is_result and only_writes)
         if operand.startswith("%"):
             reads += [whole_register(operand)] * is_read
@@ -235,6 +258,8 @@ def computing_step(text, name, operands):
     return Step(text, reads=() if result == Sum() or is_cancelled else tuple(reads), writes=tuple(writes), loads=loads,
                 stores=stores, reads_flags=name.startswith(("adc", "sbb", "set", "cmov")),
                 writes_flags=not keeps_flags(name, operands), result=result,
+                equality=equality_of(name, operands),
+                changes_what_it_loads=family_of(name) != "mov",
                 clears_the_high_half=bool(writes and operands and LOW_HALF.fullmatch(operands[-1])))
 
 

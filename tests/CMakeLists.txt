@@ -41,8 +41,8 @@ add_suite(test_wiping test_wiping.c)
 # What the functions of examples/ leave of a secret key: people copy them.
 add_suite(test_examples test_examples.c)
 target_compile_definitions(test_examples PRIVATE P521_SCHNORR_MODULE_MUSIG2)
-if(CMAKE_C_FLAGS MATCHES "sanitize=[a-z,]*(address|thread)")
-  # Its derived tests search the stack, which these two sanitizers use: see test_secrets.h.
+if(CMAKE_C_FLAGS MATCHES "sanitize=[a-z,]*address")
+  # Its derived tests search the stack, and the address sanitizer moves the variables off the stack.
   set_tests_properties(test_examples.derived PROPERTIES DISABLED TRUE)
 endif()
 
@@ -63,7 +63,7 @@ endforeach()
 # What the example that signs files leaves of the key, on the stack and on the disk.
 if(UNIX)
   add_suite(test_file_signer test_file_signer.c)
-  if(CMAKE_C_FLAGS MATCHES "sanitize=[a-z,]*(address|thread)")
+  if(CMAKE_C_FLAGS MATCHES "sanitize=[a-z,]*address")
     set_tests_properties(test_file_signer.derived PROPERTIES DISABLED TRUE)
   endif()
 endif()
@@ -117,7 +117,7 @@ target_compile_definitions(test_failing_product PRIVATE ${every_module})
 if(NOT BITCOIN2050_P521_SCHNORR_PORTABLE_INT128)
   foreach(suite IN ITEMS test_p521_schnorr test_wiping)
     add_suite(${suite}_portable ${suite}.c)
-    target_compile_definitions(${suite}_portable PRIVATE P521_SCHNORR_PORTABLE_INT128)
+    bitcoin2050_p521_schnorr_use_portable_int128(${suite}_portable)
   endforeach()
 endif()
 
@@ -131,7 +131,7 @@ if(P521_SCHNORR_NATIVE_INT128)
     set_target_properties(int128_${version} PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
     target_compile_options(int128_${version} PRIVATE ${BITCOIN2050_P521_SCHNORR_WARNINGS})
   endforeach()
-  target_compile_definitions(int128_portable PRIVATE P521_SCHNORR_PORTABLE_INT128)
+  bitcoin2050_p521_schnorr_use_portable_int128(int128_portable)
 
   bitcoin2050_p521_schnorr_add_internal_program(test_int128 int128/test_int128.c)
   target_sources(test_int128 PRIVATE $<TARGET_OBJECTS:int128_native> $<TARGET_OBJECTS:int128_portable>)

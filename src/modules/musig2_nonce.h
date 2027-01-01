@@ -154,15 +154,19 @@ static P521_NEVER_INLINE p521_schnorr_status p521_musig_draw_nonce(p521_schnorr_
     return status;
 }
 
+/* Checks a request, then draws its nonce. Both read the random bytes, and the caller cleans the stack after both. */
+static P521_NEVER_INLINE p521_schnorr_status p521_musig_check_and_draw(p521_schnorr_musig_secret_nonce *secret_nonce,
+                                                                       const p521_musig_nonce_request *request) {
+    p521_schnorr_status status = p521_musig_check_nonce_request(request);
+    return status == P521_SCHNORR_OK ? p521_musig_draw_nonce(secret_nonce, request) : status;
+}
+
 /* Makes a nonce, and wipes the random bytes whatever the answer. */
 static p521_schnorr_status p521_musig_make_nonce(p521_schnorr_musig_secret_nonce *secret_nonce,
                                                  const p521_musig_nonce_request *request,
                                                  unsigned char fresh[P521_SCHNORR_MUSIG_FRESH_BYTES]) {
-    p521_schnorr_status status = p521_musig_check_nonce_request(request);
-    if (status == P521_SCHNORR_OK) {
-        status = p521_musig_draw_nonce(secret_nonce, request);
-        p521_clean_up();
-    }
+    p521_schnorr_status status = p521_musig_check_and_draw(secret_nonce, request);
+    p521_clean_up();
     p521_wipe(fresh, P521_SCHNORR_MUSIG_FRESH_BYTES);
     if (status != P521_SCHNORR_OK) {
         p521_schnorr_musig_secret_nonce_clear(secret_nonce);

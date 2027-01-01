@@ -1,9 +1,10 @@
 # Copyright (c) 2026 Mounir R'Quiba. MIT license, see LICENSE. https://bitcoin2050.org
 """Reads the instructions of 64-bit ARM, as the compilers write them for the assembler: the result comes first."""
 
+import dataclasses
 import re
 
-from step import Memory, Next, Step, Sum, Unreadable, number_of, operands_of
+from step import WORD_BYTES, Equality, Memory, Next, Step, Sum, Unreadable, number_of, operands_of
 
 STACK_POINTER = "sp"
 # x8 holds the place of a result that the memory carries.
@@ -11,7 +12,6 @@ ARGUMENTS = tuple(f"x{number}" for number in range(9))
 ANSWER = "x0"
 KEPT_BY_CALLS = frozenset([f"x{number}" for number in range(19, 30)] + [STACK_POINTER])
 
-WORD_BYTES = 8
 SIZES_OF_REGISTERS = {"q": 16, "x": 8, "d": 8, "w": 4, "s": 4, "h": 2, "b": 1}
 # Instructions that change a part of their result, and so read it first.
 READS_ITS_RESULT = ("movk", "bfi", "bfxil", "bfc", "bif", "bit", "bsl", "ins", "mla", "mls", "umlal", "smlal", "usra",
@@ -19,6 +19,7 @@ READS_ITS_RESULT = ("movk", "bfi", "bfxil", "bfc", "bif", "bit", "bsl", "ins", "
 ONLY_COMPARES = ("cmp", "cmn", "tst", "ccmp", "ccmn")
 READS_FLAGS = ("adc", "adcs", "sbc", "sbcs", "ccmp", "ccmn", "ngc", "ngcs")
 CHOOSES_BY_FLAGS = ("cs", "cin", "cneg")
+JUMPS_ON_AN_EQUALITY = {"eq": True, "ne": False, "cbz": True, "cbnz": False}
 WRITES_FLAGS = (*ONLY_COMPARES, "adds", "subs", "ands", "adcs", "sbcs", "negs", "bics", "ngcs")
 
 
@@ -41,7 +42,7 @@ def registers_in(operands):
 
 def address_of(operand):
     """`[sp, #16]`, `[x0, x1, lsl #3]`, `[x0, table@PAGEOFF]`."""
-    terms, constant, has_a_name = [], 0, False
+    terms, constant, has_a_name, widens_a_half = [], 0, False, False
     for part in operand.rstrip("!").strip("[]").split(","):
         part = part.strip()
         register, number = whole_register(part), number_of(part)
@@ -50,11 +51,27 @@ def address_of(operand):
             terms.append((register, 1))
         elif shift is not None:
             terms[-1] = (terms[-1][0], 1 << int(shift.group(1) or 0))
+            widens_a_half = "xtw" in part
         elif number is not None:
             constant += number
         else:
             has_a_name = True
-    return Sum(tuple(terms), constant, has_a_name)
+    return Sum(tuple(terms), constant, has_a_name, widens_a_half)
+
+
+def equality_of(operand, number):
+    """A register beside a number, or nothing when one of them is not known."""
+    register = whole_register(operand)
+    if number is None or register is None:
+        return None
+    return Equality(register, number, SIZES_OF_REGISTERS.get(operand[0], WORD_BYTES))
+
+
+def equality_told_by_the_flags(family, operands):
+    """What the zero flag tells of a register, after a comparison with a number or after a sum."""
+    if family in ("adds", "subs"):
+        return equality_of(operands[0], 0)
+    return equality_of(operands[0], number_of(operands[1])) if family == "cmp" and len(operands) == 2 else None
 
 
 def jump_of(text, name, operands):
@@ -68,10 +85,14 @@ def jump_of(text, name, operands):
         return Step(text, next=Next.CALL, label=target if name == "bl" else "")
     if name in ("ret", "retaa", "brk", "udf"):
         return Step(text, next=Next.LEAVE)
-    if name in ("cbz", "cbnz", "tbz", "tbnz"):
+    if name in ("tbz", "tbnz"):
         return Step(text, reads=registers_in(operands[:1]), next=Next.BRANCH, label=target)
+    if name in ("cbz", "cbnz"):
+        return Step(text, reads=registers_in(operands[:1]), next=Next.BRANCH, label=target,
+                    equality=equality_of(operands[0], 0), jumps_when_equal=JUMPS_ON_AN_EQUALITY[name])
     if re.fullmatch(r"b\.?(eq|ne|cs|hs|cc|lo|mi|pl|vs|vc|hi|ls|ge|lt|gt|le)", name):
-        return Step(text, reads_flags=True, next=Next.BRANCH, label=target)
+        return Step(text, reads_flags=True, next=Next.BRANCH, label=target,
+                    jumps_when_equal=JUMPS_ON_AN_EQUALITY.get(name[-2:]))
     return None
 
 
@@ -102,11 +123,12 @@ def memory_steps(text, name, operands):
     distance = 0
     for register_text in (part.strip() for operand in operands[:place] for part in operand.strip("{}").split(",")):
         size_bytes = 16 if name.startswith(("ld1", "st1")) else size_of(name, register_text)
-        memory = Memory(Sum(address.terms, address.constant + distance, address.has_a_name), size_bytes)
+        memory = Memory(dataclasses.replace(address, constant=address.constant + distance), size_bytes)
         distance += size_bytes
         register = registers_in([register_text])
         if name.startswith("ld"):
-            steps.append(Step(text, writes=register, loads=memory, clears_the_high_half=register_text.startswith("w")))
+            steps.append(Step(text, writes=register, loads=memory, clears_the_high_half=register_text.startswith("w"),
+                              changes_what_it_loads=name.endswith("sw")))
         else:
             is_whole = register_text.startswith(("x", "w"))
             stored = Sum(tuple((name, 1) for name in register)) if is_whole else None
@@ -147,7 +169,8 @@ def sum_of_an_addition(family, operands, registers, numbers):
         return None
     times = 1 << int(shift.group(1) or 0) if shift else 1
     if registers[2] is not None:
-        return Sum(((registers[1], 1), (registers[2], times))) if is_added else None
+        widens_a_half = shift is not None and "xtw" in operands[3]
+        return Sum(((registers[1], 1), (registers[2], times)), widens_a_half=widens_a_half) if is_added else None
     if numbers[2] is not None:
         return Sum(((registers[1], 1),), numbers[2] * times if is_added else -numbers[2] * times)
     return Sum(((registers[1], 1),), 0, has_a_name=True) if is_added else None
@@ -164,6 +187,7 @@ def computing_step(text, name, operands):
     return Step(text, reads=() if result == Sum() else reads, writes=() if only_compares else registers_in(operands[:1]),
                 reads_flags=family in READS_FLAGS or family.startswith(CHOOSES_BY_FLAGS),
                 writes_flags=family in WRITES_FLAGS, result=result,
+                equality=equality_told_by_the_flags(family, operands),
                 clears_the_high_half=not only_compares and operands[0].startswith("w"))
 
 

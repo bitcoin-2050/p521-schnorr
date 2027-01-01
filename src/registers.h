@@ -101,8 +101,9 @@ static void p521_clear_registers(void) {
 
 #define P521_CLEARS_REGISTERS 1
 
-#include <cpuid.h>
 #include <stdint.h>
+
+#include "processor_question.h"
 
 /* CPUID bits, and the state components of XCR0 (Intel SDM, volume 2, "CPUID" and "XGETBV"). The system
  * says in XCR0 which registers it saves: the others cannot be used. */
@@ -120,14 +121,12 @@ typedef enum p521_vector_registers {
 } p521_vector_registers;
 
 static p521_vector_registers p521_widest_registers(void) {
-    unsigned int eax = 0;
-    unsigned int ebx = 0;
-    unsigned int ecx = 0;
-    unsigned int edx = 0;
-    if (!__get_cpuid(1u, &eax, &ebx, &ecx, &edx)) {
+    uint32_t highest_leaf = p521_highest_processor_leaf();
+    if (highest_leaf < P521_CPUID_FEATURES_LEAF) {
         return P521_SSE_REGISTERS;
     }
-    if ((ecx & P521_CPUID_ECX_OSXSAVE) == 0 || (ecx & P521_CPUID_ECX_AVX) == 0) {
+    uint32_t features = p521_ask_processor(P521_CPUID_FEATURES_LEAF, 0).ecx;
+    if ((features & P521_CPUID_ECX_OSXSAVE) == 0 || (features & P521_CPUID_ECX_AVX) == 0) {
         return P521_SSE_REGISTERS;
     }
     uint32_t saved_states = 0;
@@ -138,11 +137,12 @@ static p521_vector_registers p521_widest_registers(void) {
         return P521_SSE_REGISTERS;
     }
     if ((saved_states & P521_XCR0_AVX512_STATE) != P521_XCR0_AVX512_STATE ||
-        (unsigned int)__get_cpuid_max(0, NULL) < 7u) { /* an int in the headers of older Clangs */
+        highest_leaf < P521_CPUID_EXTENDED_FEATURES_LEAF) {
         return P521_AVX_REGISTERS;
     }
-    __cpuid_count(7u, 0, eax, ebx, ecx, edx);
-    return (ebx & P521_CPUID_EBX_AVX512F) != 0 ? P521_AVX512_REGISTERS : P521_AVX_REGISTERS;
+    p521_processor_answer extended_features = p521_ask_processor(P521_CPUID_EXTENDED_FEATURES_LEAF, 0);
+    int has_avx512 = (extended_features.ebx & P521_CPUID_EBX_AVX512F) != 0;
+    return has_avx512 ? P521_AVX512_REGISTERS : P521_AVX_REGISTERS;
 }
 
 /* zmm16 to zmm31, which only AVX-512 has. A library compiled without it cannot name them as changed, and has

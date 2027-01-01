@@ -17,6 +17,7 @@
 #include "test_arithmetic.h"
 #include "test_batch.h"
 #include "test_command_line.h"
+#include "test_processor.h"
 #include "test_secrets.h"
 #include "test_signatures.h"
 #include "test_support.h"
@@ -113,6 +114,10 @@ int main(int argument_count, char **arguments) {
         TEST_CASE(test_derived_wiping_zeroes_every_byte_and_no_other),
         TEST_CASE(test_derived_clearing_a_secret_key_zeroes_every_byte),
         TEST_CASE(test_derived_decimal_and_hexadecimal_spellings_give_the_same_bounds),
+#ifdef TEST_ASKS_THE_PROCESSOR
+        TEST_CASE(test_passing_the_processor_answers_as_it_does_to_the_compiler),
+        TEST_CASE(test_neutral_asking_the_processor_gives_rbx_back),
+#endif
 #ifdef TEST_CAN_SEARCH_THE_STACK
         TEST_CASE(test_neutral_a_function_that_does_nothing_uses_no_stack_and_leaves_nothing),
         TEST_CASE(test_derived_signing_leaves_no_secret_on_its_stack),

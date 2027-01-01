@@ -33,7 +33,7 @@ extern "C" {
 /* The version of this library. */
 #define P521_SCHNORR_VERSION_MAJOR 1
 #define P521_SCHNORR_VERSION_MINOR 1
-#define P521_SCHNORR_VERSION_PATCH 0
+#define P521_SCHNORR_VERSION_PATCH 1
 
 /* The draft of libp521 this version follows. Two drafts never accept each other's signatures. */
 #define P521_SCHNORR_DRAFT 6

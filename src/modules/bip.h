@@ -277,22 +277,34 @@ void p521_schnorr_bip_public_key_serialize(const p521_schnorr_public_key *public
     p521_bip_write_point(bytes, public_key->internal_encoding);
 }
 
-p521_schnorr_status p521_schnorr_bip_secret_key_parse(p521_schnorr_secret_key *secret_key, const unsigned char *bytes,
-                                                      size_t length_bytes, p521_schnorr_error_detail *detail) {
-    if (length_bytes != P521_SCALAR_BYTES) {
-        return p521_schnorr_secret_key_parse(secret_key, bytes, length_bytes, detail);
-    }
+/* Reads 66 bytes into a secret key and its public key. */
+static P521_NEVER_INLINE p521_schnorr_status p521_bip_read_secret_key(p521_schnorr_secret_key *secret_key,
+                                                                      const unsigned char bytes[P521_SCALAR_BYTES],
+                                                                      p521_schnorr_error_detail *detail) {
     if ((bytes[0] & ~P521_BIP_NUMBER_HIGH_BIT) != P521_BIP_CONTAINS_A_NUMBER) {
-        p521_schnorr_error_detail own_detail;
-        p521_start_detail(detail, &own_detail)->first_byte = bytes[0];
-        p521_schnorr_secret_key_clear(secret_key);
+        detail->first_byte = bytes[0];
         return P521_SCHNORR_SECRET_KEY_WRONG_FIRST_BYTE;
     }
     unsigned char plain[P521_SCALAR_BYTES];
     p521_copy_bytes(plain, bytes, P521_SCALAR_BYTES);
     plain[0] = (unsigned char)((bytes[0] & P521_BIP_NUMBER_HIGH_BIT) >> P521_BIP_NUMBER_HIGH_BIT_SHIFT);
-    p521_schnorr_status status = p521_schnorr_secret_key_parse(secret_key, plain, sizeof(plain), detail);
+    p521_schnorr_status status = p521_read_secret_key(secret_key, plain);
     p521_wipe(plain, sizeof(plain));
+    return status;
+}
+
+p521_schnorr_status p521_schnorr_bip_secret_key_parse(p521_schnorr_secret_key *secret_key, const unsigned char *bytes,
+                                                      size_t length_bytes, p521_schnorr_error_detail *detail) {
+    if (length_bytes != P521_SCALAR_BYTES) {
+        return p521_schnorr_secret_key_parse(secret_key, bytes, length_bytes, detail);
+    }
+    p521_schnorr_error_detail own_detail;
+    p521_schnorr_error_detail *used_detail = p521_start_detail(detail, &own_detail);
+    p521_schnorr_status status = p521_bip_read_secret_key(secret_key, bytes, used_detail);
+    p521_clean_up();
+    if (status != P521_SCHNORR_OK) {
+        p521_schnorr_secret_key_clear(secret_key);
+    }
     return status;
 }
 

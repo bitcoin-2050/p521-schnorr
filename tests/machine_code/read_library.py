@@ -9,7 +9,7 @@ The source does not show it, and the results stay right. This program looks for 
 secret decides; flow.py says how. It knows x86-64 and 64-bit ARM, called as Linux, macOS and the BSDs call a function,
 and refuses the code of another processor. It ends with 0 when it finds nothing, with 1 when it finds something, each
 line of it being shown, with 2 when it cannot tell, and with 3 for a processor that it does not know. What it shows can
-be a false alarm: read it. At -O2 and at -O3, GCC and Clang give none.
+be a false alarm: read it. At -O2 and at -O3, GCC 11 to 15 and Clang 14 to 20 give none.
 """
 
 import pathlib

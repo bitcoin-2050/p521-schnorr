@@ -22,6 +22,19 @@
 
 typedef void (*test_observed_call)(void *argument);
 
+/* For a function that notes the registers as it finds them. The thread sanitizer puts a call before its first line, and
+ * the compiler keeps the argument in one of these registers meanwhile. */
+#if defined(__has_attribute)
+#if __has_attribute(disable_sanitizer_instrumentation)
+#define TEST_NOT_INSTRUMENTED __attribute__((disable_sanitizer_instrumentation))
+#elif __has_attribute(no_sanitize_thread)
+#define TEST_NOT_INSTRUMENTED __attribute__((no_sanitize_thread))
+#endif
+#endif
+#ifndef TEST_NOT_INSTRUMENTED
+#define TEST_NOT_INSTRUMENTED
+#endif
+
 #if defined(__GNUC__) && defined(__aarch64__)
 
 #define TEST_READS_REGISTERS 1
@@ -109,7 +122,7 @@ static inline __attribute__((always_inline)) void test_fill_kept_registers(uint6
 }
 
 /* Writes what a function finds in them when it starts to the words of `argument`. */
-static inline void test_note_kept_registers(void *argument) {
+static inline TEST_NOT_INSTRUMENTED void test_note_kept_registers(void *argument) {
     __asm__ volatile("stp x21, x22, [%0]\n\t"
                      "stp x23, x24, [%0, #16]\n\t"
                      "stp x25, x26, [%0, #32]\n\t"
@@ -227,7 +240,7 @@ static inline __attribute__((always_inline)) void test_fill_kept_registers(uint6
                      : "rbx", "r15");
 }
 
-static inline void test_note_kept_registers(void *argument) {
+static inline TEST_NOT_INSTRUMENTED void test_note_kept_registers(void *argument) {
     __asm__ volatile("movq %%rbx, 0(%0)\n\t"
                      "movq %%r15, 8(%0)\n\t"
                      :

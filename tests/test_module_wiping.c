@@ -33,6 +33,17 @@ static uint64_t module_second_word(const unsigned char *bytes) {
     return word;
 }
 
+/* The function that was called cleaned the stack itself, once, and no other did it in its place. Then starts a new
+ * record. */
+static void module_check_cleaned_by(test_context *context, const char *function_name) {
+    int is_cleaned = test_was_cleaned_by(&function_name, 1u);
+    CHECK(context, is_cleaned);
+    if (!is_cleaned) {
+        fprintf(stderr, "    does not clean the stack itself: %s\n", function_name);
+    }
+    test_start_record();
+}
+
 /* ---- The tweaks. */
 
 static void test_derived_the_hash_of_a_commitment_is_wiped(test_context *context) {
@@ -123,6 +134,32 @@ static void test_derived_the_tweak_of_a_commitment_is_wiped(test_context *contex
     test_start_record();
     CHECK_INTEGER(context, p521_commit_secret_key(&result, &inputs.secret_key, &data), P521_SCHNORR_OK);
     CHECK_INTEGER(context, test_count_wipes_of(tweak.limbs[0]), wipes_of_the_steps + 1u);
+}
+
+static void test_derived_each_tweak_cleans_the_stack_itself(test_context *context) {
+    module_inputs inputs;
+    module_draw_inputs(context, &inputs, TEST_SEED + 724u);
+    const p521_schnorr_public_key *public_key = &inputs.secret_key.internal_public_key;
+    p521_schnorr_public_key public_result;
+    p521_schnorr_secret_key secret_result;
+    test_start_record();
+    CHECK_INTEGER(
+        context,
+        p521_schnorr_public_key_commit(&public_result, public_key, inputs.tweak_bytes, P521_SCALAR_BYTES, NULL),
+        P521_SCHNORR_OK);
+    module_check_cleaned_by(context, "p521_schnorr_public_key_commit");
+    CHECK_INTEGER(
+        context,
+        p521_schnorr_secret_key_commit(&secret_result, &inputs.secret_key, inputs.tweak_bytes, P521_SCALAR_BYTES, NULL),
+        P521_SCHNORR_OK);
+    module_check_cleaned_by(context, "p521_schnorr_secret_key_commit");
+    CHECK_INTEGER(context, p521_schnorr_public_key_add_raw_tweak(&public_result, public_key, inputs.tweak_bytes, NULL),
+                  P521_SCHNORR_OK);
+    module_check_cleaned_by(context, "p521_schnorr_public_key_add_raw_tweak");
+    CHECK_INTEGER(context,
+                  p521_schnorr_secret_key_add_raw_tweak(&secret_result, &inputs.secret_key, inputs.tweak_bytes, NULL),
+                  P521_SCHNORR_OK);
+    module_check_cleaned_by(context, "p521_schnorr_secret_key_add_raw_tweak");
 }
 
 /* A number that is refused may be a good one with a mistake: it is not kept either. */
@@ -220,6 +257,39 @@ static void test_derived_walking_writing_and_clearing_wipe_the_secret(test_conte
     p521_schnorr_extended_secret_key_clear(&key);
     CHECK_INTEGER(context, test_count_wipes_of(secret.limbs[0]), 1u);
     CHECK_INTEGER(context, test_count_wipes_of(chain_code_word), 1u);
+    CHECK_INTEGER(context, test_nonzero_length(&key, sizeof(key)), 0);
+}
+
+static void test_derived_each_step_of_a_tree_cleans_the_stack_itself(test_context *context) {
+    static const unsigned char seed[P521_SCHNORR_SEED_MIN_BYTES] = {7u};
+    static const uint32_t path[1] = {P521_SCHNORR_HARDENED};
+    p521_schnorr_extended_secret_key root;
+    p521_schnorr_extended_secret_key result;
+    unsigned char bytes[P521_SCHNORR_EXTENDED_KEY_BYTES];
+    test_start_record();
+    CHECK_INTEGER(context, p521_schnorr_extended_secret_key_from_seed(&root, seed, sizeof(seed), NULL),
+                  P521_SCHNORR_OK);
+    module_check_cleaned_by(context, "p521_schnorr_extended_secret_key_from_seed");
+    CHECK_INTEGER(context, p521_schnorr_extended_secret_key_derive(&result, &root, path, 1u, NULL), P521_SCHNORR_OK);
+    module_check_cleaned_by(context, "p521_schnorr_extended_secret_key_derive");
+    CHECK_INTEGER(context, p521_schnorr_extended_secret_key_serialize(&root, bytes, NULL), P521_SCHNORR_OK);
+    module_check_cleaned_by(context, "p521_schnorr_extended_secret_key_serialize");
+    CHECK_INTEGER(context, p521_schnorr_extended_secret_key_parse(&result, bytes, sizeof(bytes), NULL),
+                  P521_SCHNORR_OK);
+    module_check_cleaned_by(context, "p521_schnorr_extended_secret_key_parse");
+}
+
+/* The chain code is read before a root that has a parent is refused. */
+static void test_breaking_a_refused_extended_key_is_cleaned_from_the_stack(test_context *context) {
+    p521_schnorr_extended_secret_key key;
+    unsigned char bytes[P521_SCHNORR_EXTENDED_KEY_BYTES];
+    module_make_root(context, &key, TEST_SEED + 725u);
+    CHECK_INTEGER(context, p521_schnorr_extended_secret_key_serialize(&key, bytes, NULL), P521_SCHNORR_OK);
+    bytes[P521_ENVELOPE_INDEX_AT] = 1u;
+    test_start_record();
+    CHECK_INTEGER(context, p521_schnorr_extended_secret_key_parse(&key, bytes, sizeof(bytes), NULL),
+                  P521_SCHNORR_EXTENDED_KEY_ROOT_WITH_A_PARENT);
+    module_check_cleaned_by(context, "p521_schnorr_extended_secret_key_parse");
     CHECK_INTEGER(context, test_nonzero_length(&key, sizeof(key)), 0);
 }
 
@@ -618,6 +688,17 @@ static void test_derived_the_shares_of_a_creation_are_wiped(test_context *contex
                   p521_schnorr_frost_creation_finish(&key_share, &creation, 1u, dealt_shares, transcripts, NULL),
                   P521_SCHNORR_OK);
     CHECK_INTEGER(context, test_count_wipes_of(module_second_word(secret_share)), 1u);
+    /* The stack is cleaned after the sum, and not by the acceptance alone, whose frame lies over the top of it. */
+    static const char *const cleaning_functions[2] = {"p521_schnorr_frost_creation_finish",
+                                                      "p521_schnorr_frost_key_share_accept"};
+    CHECK(context, test_was_cleaned_by(cleaning_functions, 2u));
+    /* The last member cheats: the share of the first one was added before. */
+    dealt_shares[2u * P521_SCALAR_BYTES - 1u] ^= 1u;
+    test_start_record();
+    CHECK_INTEGER(context,
+                  p521_schnorr_frost_creation_finish(&key_share, &creation, 1u, dealt_shares, transcripts, NULL),
+                  P521_SCHNORR_FROST_DEALT_SHARE_DOES_NOT_MATCH);
+    CHECK(context, test_was_cleaned_by(cleaning_functions, 1u));
 }
 
 /* ---- The format of the draft BIP. */
@@ -716,6 +797,30 @@ static void test_breaking_a_bad_signature_for_the_bip_is_wiped(test_context *con
     CHECK_INTEGER(context, test_count_wipes_of(module_second_word(parts.response)), 1u);
 }
 
+static void test_derived_the_format_of_the_bip_wipes_its_key_and_cleans_the_stack_itself(test_context *context) {
+    module_inputs inputs;
+    module_draw_inputs(context, &inputs, TEST_SEED + 726u);
+    unsigned char bytes[P521_SCALAR_BYTES];
+    p521_copy_bytes(bytes, inputs.tweak_bytes, sizeof(bytes));
+    bytes[0] = (unsigned char)(P521_BIP_CONTAINS_A_NUMBER | (bytes[0] << P521_BIP_NUMBER_HIGH_BIT_SHIFT));
+    static const unsigned char auxiliary[P521_SCHNORR_AUXILIARY_BYTES] = {5u};
+    unsigned char signature[P521_SCHNORR_SIGNATURE_BYTES];
+    p521_schnorr_secret_key secret_key;
+    test_start_record();
+    CHECK_INTEGER(context, p521_read_secret_key(&secret_key, inputs.tweak_bytes), P521_SCHNORR_OK);
+    uint64_t word = module_second_word(inputs.tweak_bytes);
+    size_t wipes_of_the_reading = test_count_wipes_of(word);
+    test_start_record();
+    CHECK_INTEGER(context, p521_schnorr_bip_secret_key_parse(&secret_key, bytes, sizeof(bytes), NULL), P521_SCHNORR_OK);
+    /* Once more, for the same number in the encoding of the main header. */
+    CHECK_INTEGER(context, test_count_wipes_of(word), wipes_of_the_reading + 1u);
+    CHECK_BYTES(context, (const unsigned char *)secret_key.internal_secret_words,
+                (const unsigned char *)inputs.tweak.limbs, sizeof(inputs.tweak.limbs));
+    module_check_cleaned_by(context, "p521_schnorr_bip_secret_key_parse");
+    CHECK_INTEGER(context, p521_schnorr_bip_sign(&secret_key, NULL, 0, auxiliary, signature, NULL), P521_SCHNORR_OK);
+    module_check_cleaned_by(context, "p521_schnorr_bip_sign");
+}
+
 /* ---- The count itself. */
 
 static void test_passing_the_count_is_of_calls_and_not_of_copies(test_context *context) {
@@ -757,15 +862,18 @@ int main(int argument_count, char **arguments) {
         TEST_CASE(test_passing_the_count_is_of_calls_and_not_of_copies),
         TEST_CASE(test_breaking_a_refused_tweak_is_wiped),
         TEST_CASE(test_breaking_a_bad_signature_for_the_bip_is_wiped),
+        TEST_CASE(test_breaking_a_refused_extended_key_is_cleaned_from_the_stack),
         TEST_CASE(test_neutral_two_calls_do_not_make_a_word),
         TEST_CASE(test_inverse_a_public_value_is_not_in_the_record),
         TEST_CASE(test_derived_the_hash_of_a_commitment_is_wiped),
         TEST_CASE(test_derived_a_tweaked_secret_is_wiped),
         TEST_CASE(test_derived_a_raw_tweak_is_wiped),
         TEST_CASE(test_derived_the_tweak_of_a_commitment_is_wiped),
+        TEST_CASE(test_derived_each_tweak_cleans_the_stack_itself),
         TEST_CASE(test_derived_the_hash_of_a_node_is_wiped),
         TEST_CASE(test_derived_the_numbers_of_a_child_are_wiped),
         TEST_CASE(test_derived_walking_writing_and_clearing_wipe_the_secret),
+        TEST_CASE(test_derived_each_step_of_a_tree_cleans_the_stack_itself),
         TEST_CASE(test_derived_the_values_a_nonce_is_drawn_from_are_wiped),
         TEST_CASE(test_derived_the_parts_of_a_share_are_wiped),
         TEST_CASE(test_derived_making_a_presignature_wipes_its_secrets),
@@ -779,6 +887,7 @@ int main(int argument_count, char **arguments) {
         TEST_CASE(test_derived_sha256_wipes_what_it_computes),
         TEST_CASE(test_derived_an_expansion_wipes_its_hashes),
         TEST_CASE(test_derived_signing_for_the_bip_wipes_its_secrets),
+        TEST_CASE(test_derived_the_format_of_the_bip_wipes_its_key_and_cleans_the_stack_itself),
     };
     const char *filter = argument_count > 1 ? arguments[1] : NULL;
     return test_run_suite("test_module_wiping", cases, TEST_CASE_COUNT(cases), filter);

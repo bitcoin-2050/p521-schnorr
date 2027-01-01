@@ -53,7 +53,7 @@ def make_copy(copy):
 def compile_command(copy, suite):
     return [os.environ.get("CC", "cc"), "-std=c99", "-O2", "-w", "-I", str(copy / "include"),
             *(f"-DP521_SCHNORR_MODULE_{module}" for module in MODULES),
-            '-DP521_SCHNORR_TEST_BUILD_VERSION="1.1.0"',
+            '-DP521_SCHNORR_TEST_BUILD_VERSION="1.1.1"',
             f'-DP521_SCHNORR_TEST_DATA_DIRECTORY="{copy / "tests/data"}"',
             str(copy / "tests" / f"{suite}.c"), "-o", str(copy / "suite"), "-pthread"]
 

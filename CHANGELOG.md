@@ -2,6 +2,28 @@
 
 Versions follow [semantic versioning](https://semver.org). A new draft of libp521 that changes a key or a signature is a new major version here.
 
+## 1.1.1
+
+The same keys, the same signatures, the same answers. In the modules, a part of a secret could stay on the stack after a function returned, when the README says that the stack is written over. To read it, someone needs another fault in the program, one that shows its memory. Update if you use one of the modules, `derivation`, `frost` and `musig2` first. Nothing was found in the functions of the main header.
+
+Found in programs built with a sanitizer of Clang, optimised, and corrected:
+
+- FROST, `p521_schnorr_frost_creation_finish`: 58 of the 521 bits of the share of the member.
+- Derivation, `p521_schnorr_extended_secret_key_derive`: 58 of the 521 bits of the secret key that it starts from, and 32 of the 64 bytes of its chain code.
+- Derivation, `p521_schnorr_extended_secret_key_parse`: 32 of the 64 bytes of the chain code.
+- FROST, `p521_schnorr_frost_sign_share`, and MuSig2, `p521_schnorr_musig_sign_share`: up to 406 of the 521 bits of the first number of a nonce. Without the second one, which was not there, they say nothing of the key.
+- MuSig2, the three functions that draw a nonce: 16 of its 32 random bytes. The nonce comes from the secret key too.
+
+Nothing was found in a program built without a sanitizer, by GCC or by Clang, at five levels of optimisation: there, it was the luck of the compiler. Now it is the way the code is written: the work on a secret is in functions of its own, and the one that calls them cleans the stack right after.
+
+- The same correction where nothing was found: the four functions of the tweaks, `p521_schnorr_bip_secret_key_parse`, `p521_schnorr_adaptor_extract`. A refused extended secret key is cleaned from the stack too.
+- On x86-64, the library asks the processor itself which registers it has, without the macros of `<cpuid.h>`. Built by Clang 18 at `-O1`, these macros can give a wrong answer and change a register of the caller. No build of this library was seen to do so.
+- The tests search the stack under the thread and memory sanitizers, and `reproduce.sh` runs both on optimised code. Version 1.1.0 left the search out under the thread sanitizer and said that the tool wrote these copies: the library did.
+- With Clang 14 at `-O3` on x86-64, the version without 128-bit integers multiplied wrong, in 1.0.0 and 1.1.0 too: a fault of that compiler, which no other version that was tried has. CMake now adds `-fno-strict-aliasing` there; add it yourself if you compile the file alone with `P521_SCHNORR_PORTABLE_INT128`. The library as it is built by default is right.
+- A test checks which function cleans the stack, whatever the compiler.
+- The program that reads the machine code follows the counter of a loop: it no longer gives a false alarm with Clang 17 and 18 at `-O3` on x86-64. It also sees twelve forms of leak that it missed. It finds none in this library, built by GCC 11 to 15 and Clang 14 to 20.
+- The tests pass with CMake 3.22.
+
 ## 1.1.0
 
 Nothing changes for a program that uses 1.0.0: the same keys, the same signatures, the same answers, and nothing more in the library unless you ask for it.

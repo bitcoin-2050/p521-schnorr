@@ -64,6 +64,13 @@ class ChosenTestsTests(unittest.TestCase):
         for target in targets:
             self.assertIn(f"/{target} ", words)
 
+    def test_derived_the_stack_is_searched_on_optimised_code_under_both_sanitizers(self):
+        commands = commands_of_all()
+        for sanitizer in ("memory", "thread"):
+            words = " ".join(commands[f"{sanitizer} sanitizer, optimised"])
+            self.assertRegex(words, rf"-DCMAKE_C_FLAGS=-O2 -fsanitize={sanitizer} ")
+            self.assertIn("ctest", words)
+
     def test_derived_only_the_image_says_that_its_compilers_are_known(self):
         folder = checks.LIBRARY / "reproduce"
         self.assertIn('"--known-compilers"]', (folder / "Dockerfile").read_text(encoding="utf-8"))

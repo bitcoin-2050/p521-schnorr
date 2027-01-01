@@ -348,10 +348,11 @@ static P521_NEVER_INLINE p521_schnorr_status p521_musig_respond(p521_scalar *sha
 }
 
 /* Makes a share and checks it. `cause` says why a share just made is not good. */
-static p521_schnorr_status p521_musig_make_share(p521_scalar *share, const p521_schnorr_musig_session *session,
-                                                 const p521_schnorr_musig_secret_nonce *secret_nonce,
-                                                 const p521_schnorr_secret_key *secret_key,
-                                                 p521_schnorr_status *cause) {
+static P521_NEVER_INLINE p521_schnorr_status p521_musig_make_share(p521_scalar *share,
+                                                                   const p521_schnorr_musig_session *session,
+                                                                   const p521_schnorr_musig_secret_nonce *secret_nonce,
+                                                                   const p521_schnorr_secret_key *secret_key,
+                                                                   p521_schnorr_status *cause) {
     /* Zero is a nonce that was wiped, or never made. */
     if (p521_secret_words_are_zero(secret_nonce->internal_first_words)) {
         return P521_SCHNORR_MUSIG_NONCE_ALREADY_USED;

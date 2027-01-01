@@ -19,6 +19,11 @@ EVERY_MODULE = tuple(f"-D{PREFIX}_MODULE_{module}=ON" for module in ("TWEAK", "D
 PORTABLE_INTEGERS = f"-D{PREFIX}_PORTABLE_INT128=ON"
 ADDRESS_SANITIZER = "-O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 MEMORY_SANITIZER = "-O1 -fsanitize=memory -fno-sanitize-recover=all -fno-omit-frame-pointer"
+# These two also make the compiler spill more values to the stack than it does alone: the tests that search it for a
+# secret then find what an ordinary build leaves there only by bad luck.
+OPTIMISED_MEMORY_SANITIZER = ("-O2 -fsanitize=memory -fsanitize-memory-track-origins=2 -fno-sanitize-recover=all "
+                              "-fno-omit-frame-pointer")
+OPTIMISED_THREAD_SANITIZER = "-O2 -fsanitize=thread -fno-sanitize-recover=all -fno-omit-frame-pointer"
 OPTIMISATION_LEVELS = ("O0", "O1", "O2", "O3", "Os")
 # The labels of tests/CMakeLists.txt.
 NEEDS_THIS_MACHINE, DRAFT_VECTORS = "needs_this_machine", "draft_vectors"
@@ -110,6 +115,10 @@ class Lists:
             checks += [
                 self.test_suite("memory sanitizer", "memory", CLANG, *EVERY_MODULE, "-DCMAKE_BUILD_TYPE=Debug",
                                 f"-DCMAKE_C_FLAGS={MEMORY_SANITIZER}"),
+                self.test_suite("memory sanitizer, optimised", "memory-optimised", CLANG, *EVERY_MODULE,
+                                "-DCMAKE_BUILD_TYPE=Debug", f"-DCMAKE_C_FLAGS={OPTIMISED_MEMORY_SANITIZER}"),
+                self.test_suite("thread sanitizer, optimised", "threads-optimised", CLANG, *EVERY_MODULE,
+                                "-DCMAKE_BUILD_TYPE=Debug", f"-DCMAKE_C_FLAGS={OPTIMISED_THREAD_SANITIZER}"),
                 # The compiler of musl has no C++, which the projects that use the library are written in.
                 self.test_suite("musl instead of glibc", "musl", "musl-gcc", *EVERY_MODULE, "-DCMAKE_CXX_COMPILER=",
                                 needed_programs=("musl-gcc",)),

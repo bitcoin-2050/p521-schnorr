@@ -9,17 +9,24 @@ from a secret is a finding. When in doubt, a value is secret: a finding can be a
 The compiler keeps values of its own on the stack, beside the numbers of the program. A secret written at an address
 that moves may have replaced everything from the lowest place where that address can be. Nothing is written outside a
 number: the address sanitizer watches over that.
+
+It replaced nothing above the highest place where that address can be, when that place is known. A counter is followed
+number by number: each turn of its loop adds one, and a jump that is taken when the counter is equal to a number, or
+when it is not, says which ones go on. When there are more than NUMBERS_FOLLOWED, the highest is not known.
 """
 
 import collections
 import dataclasses
 import enum
+import itertools
 import math
 
-from step import Label, Next, Unreadable
+from step import WORD_BYTES, Equality, Label, Next, Unreadable
 
 # Four bytes: what a place of the stack stands for.
 PLACE_BYTES = 4
+# How many numbers a register may take, one at each turn of a loop, before only the lowest is kept.
+NUMBERS_FOLLOWED = 64
 # After so many visits of a line, a value that is still going down has no lowest one.
 VISITS_BEFORE_THE_BOTTOM = 8
 # The functions of the C library that write as many bytes as their third argument says, at the address that their first one
@@ -40,14 +47,44 @@ class Value:
     """What is known of a number or of an address: the lowest that it can be, from its base."""
     base: Base
     lowest: float
-    is_exact: bool
+    # It is one of these, from its base, whatever the program does. Nothing when they are too many, or not known.
+    numbers: frozenset | None = None
+
+    @property
+    def is_exact(self):
+        return self.numbers is not None and len(self.numbers) == 1
 
     def joined(self, other):
         """What holds for both. An address of the stack stays one."""
         if other is None or other.base != self.base:
             stack = next((value for value in (self, other) if value and value.base == Base.STACK), None)
-            return stack and Value(Base.STACK, -math.inf if other else stack.lowest, False)
-        return Value(self.base, min(self.lowest, other.lowest), self == other and self.is_exact)
+            return stack and Value(Base.STACK, -math.inf if other else stack.lowest)
+        if self.numbers is None or other.numbers is None:
+            return Value(self.base, min(self.lowest, other.lowest))
+        return one_of(self.base, self.numbers | other.numbers)
+
+    def low_half(self):
+        """The value once its high half is zero. An address is never cut."""
+        if self.base != Base.NOTHING:
+            return self
+        if self.numbers is None:
+            return Value(Base.NOTHING, max(self.lowest, 0))
+        return one_of(Base.NOTHING, {number % (1 << 32) for number in self.numbers})
+
+    def when(self, equality, is_equal):
+        """What is left of the value once it is known to be equal to a number, or not to be."""
+        if self.base != Base.NOTHING or self.numbers is None:
+            return self
+        modulus = 1 << (8 * equality.size_bytes)
+        left = {number for number in self.numbers if ((number - equality.number) % modulus == 0) == is_equal}
+        # Nothing left: the program does not go that way, as far as is known. What is there is read all the same.
+        return one_of(Base.NOTHING, left) if left else self
+
+
+def one_of(base, numbers):
+    """One of these numbers of 64 bits, each of them read between -2^63 and 2^63 as the addresses take it."""
+    read = frozenset((number + (1 << 63)) % (1 << 64) - (1 << 63) for number in numbers)
+    return Value(base, min(read), read if len(read) <= NUMBERS_FOLLOWED else None)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -73,10 +110,12 @@ class Knowledge:
     # The lowest address of the stack that was put in the memory, where any function may find it.
     lowest_put_away: float = math.inf
     are_flags_public: bool = False
+    # What the flags tell, as long as the register still holds what it held then.
+    equality: Equality | None = None
 
     def copy(self):
         return Knowledge(set(self.public), set(self.kept_addresses), dict(self.values), self.lowest_put_away,
-                         self.are_flags_public)
+                         self.are_flags_public, self.equality)
 
     # ---- What a step reads.
 
@@ -87,10 +126,13 @@ class Knowledge:
         for value, _ in values:
             if value is not None and value.base != Base.NOTHING:
                 base = value.base
-        if any(value is None for value, _ in values):
-            return Value(base, -math.inf, False) if base != Base.NOTHING else None
-        lowest = result.constant + sum(value.lowest * times for value, times in values)
-        return Value(base, lowest, all(value.is_exact for value, _ in values) and not result.has_a_name)
+        is_one_address_at_most = sum(times for value, times in values if value and value.base != Base.NOTHING) <= 1
+        if result.widens_a_half or not is_one_address_at_most or any(value is None for value, _ in values):
+            return Value(base, -math.inf) if base != Base.NOTHING else None
+        if result.has_a_name or any(value.numbers is None for value, _ in values):
+            return Value(base, result.constant + sum(value.lowest * times for value, times in values))
+        multiples = [[number * times for number in value.numbers] for value, times in values]
+        return one_of(base, {result.constant + sum(chosen) for chosen in itertools.product(*multiples)})
 
     def places_of(self, memory):
         """The places of the stack that an instruction reaches, when they are known without running the program."""
@@ -116,18 +158,25 @@ class Knowledge:
     def result_of(self, step):
         """The value that a step gives, as far as it is known."""
         value = self.whole_result_of(step)
-        is_negative_or_unknown = value is None or (value.base == Base.NOTHING and value.lowest < 0)
-        return Value(Base.NOTHING, 0, False) if step.clears_the_high_half and is_negative_or_unknown else value
+        if step.clears_the_high_half:
+            return Value(Base.NOTHING, 0) if value is None else value.low_half()
+        return value
 
     def whole_result_of(self, step):
-        if step.loads is not None and step.result is None:
-            places = self.places_of(step.loads)
-            return self.values.get(places[0]) if places and len(places) * PLACE_BYTES == step.loads.size_bytes else None
         if step.result is not None:
             return self.value_of(step.result)
-        read = [self.values.get(register) for register in step.reads]
+        loaded = self.value_loaded(step.loads) if step.loads is not None else None
+        if step.loads is not None and not step.changes_what_it_loads:
+            return loaded
+        read = [loaded, *(self.values.get(register) for register in step.reads)]
         is_on_the_stack = any(value is not None and value.base == Base.STACK for value in read)
-        return Value(Base.STACK, -math.inf, False) if is_on_the_stack else None
+        return Value(Base.STACK, -math.inf) if is_on_the_stack else None
+
+    def value_loaded(self, memory):
+        """The word that was put there. A load of its low half is cut where it is written."""
+        places = self.places_of(memory)
+        is_a_word_or_its_half = places and len(places) * PLACE_BYTES == memory.size_bytes <= WORD_BYTES
+        return self.values.get(places[0]) if is_a_word_or_its_half else None
 
     def gives_a_kept_address(self, step, result):
         """Whether a step copies an address that has a place of its own."""
@@ -149,27 +198,36 @@ class Knowledge:
         else:
             self.values[place] = value
 
-    def forget_the_stack(self, lowest, end=math.inf):
-        """Everything from this address on may have been written, up to the end."""
-        def is_reached(place):
-            is_there = isinstance(place, int) and (place + 1) * PLACE_BYTES > lowest and place * PLACE_BYTES < end
-            return is_there and place not in self.kept_addresses
-        self.public = {place for place in self.public if not is_reached(place)}
-        self.values = {place: value for place, value in self.values.items() if not is_reached(place)}
+    def forget_the_stack(self, lowest, end=math.inf, is_public=False):
+        """Everything from this address on may have been written, up to the end: by a secret, or by a public number that
+        is not the one that was there."""
+        def is_reached(place, size_bytes):
+            first = place * PLACE_BYTES if isinstance(place, int) else -math.inf
+            return first + size_bytes > lowest and first < end and place not in self.kept_addresses
+        if not is_public:
+            self.public = {place for place in self.public if not is_reached(place, PLACE_BYTES)}
+        self.values = {place: value for place, value in self.values.items() if not is_reached(place, WORD_BYTES)}
 
     def store(self, memory, is_public, is_kept, value):
         places = self.places_of(memory)
         if places is None:
             address = self.value_of(memory.address)
-            is_on_the_stack = address is not None and address.base == Base.STACK
-            if not is_public:
-                self.forget_the_stack(address.lowest if is_on_the_stack else self.lowest_put_away)
+            if address is None or address.base != Base.STACK:
+                self.forget_the_stack(self.lowest_put_away, is_public=is_public)
+                return
+            is_end_known = address.numbers is not None and not memory.goes_on
+            end = max(address.numbers) + memory.size_bytes if is_end_known else math.inf
+            self.forget_the_stack(address.lowest, end, is_public)
             return
-        is_whole = memory.size_bytes >= PLACE_BYTES
+        # Not a byte or two, nor a word that starts in the middle of a place.
+        is_whole = len(places) * PLACE_BYTES == memory.size_bytes
+        is_a_word = is_whole and memory.size_bytes == WORD_BYTES
+        # The values of the stack are words: whatever is written in the second half of one changes it.
+        self.values.pop(places[0] - 1, None)
         for position, place in enumerate(places):
             # A part of a place is public only if the rest of it was.
             is_place_public = is_public and (is_whole or place in self.public)
-            self.set(place, is_place_public, is_kept, value if position == 0 and is_whole else None)
+            self.set(place, is_place_public, is_kept, value if position == 0 and is_a_word else None)
 
     def forget_what_a_call_writes(self, function, processor):
         """From where the function was given an address on, and from where it can find one."""
@@ -192,7 +250,7 @@ class Knowledge:
         after.public = {place for place in after.public if is_left(place)}
         after.kept_addresses = {place for place in after.kept_addresses if is_left(place)}
         after.values = {place: value for place, value in after.values.items() if is_left(place)}
-        after.are_flags_public = False
+        after.are_flags_public, after.equality = False, None
         if function in WRITES_ITS_FIRST_ARGUMENT:
             argument = processor.ARGUMENTS[0]
             after.set(processor.ANSWER, argument in self.public, argument in self.kept_addresses,
@@ -212,7 +270,19 @@ class Knowledge:
             if result is not None and result.base == Base.STACK:
                 after.lowest_put_away = min(after.lowest_put_away, result.lowest)
         if step.writes_flags:
-            after.are_flags_public = is_public
+            after.are_flags_public, after.equality = is_public, step.equality
+        elif after.equality is not None and after.equality.register in step.writes:
+            after.equality = None
+        return after
+
+    def after_a_jump(self, step, is_taken):
+        """What the way that the program goes tells of a register."""
+        equality = self.equality if step.reads_flags else step.equality
+        if step.jumps_when_equal is None or equality is None or equality.register not in self.values:
+            return self
+        after = self.copy()
+        is_equal = step.jumps_when_equal == is_taken
+        after.values[equality.register] = self.values[equality.register].when(equality, is_equal)
         return after
 
     def join(self, other, has_no_bottom):
@@ -227,28 +297,33 @@ class Knowledge:
                 self.values.pop(place, None)
                 continue
             is_going_down = mine is not None and joined.lowest < mine.lowest
-            if has_no_bottom and is_going_down:
-                joined = Value(joined.base, -math.inf, False)
+            if has_no_bottom and is_going_down and joined.numbers is None:
+                joined = Value(joined.base, -math.inf)
             self.values[place] = joined
         self.lowest_put_away = min(self.lowest_put_away, other.lowest_put_away)
         self.are_flags_public &= other.are_flags_public
+        self.equality = self.equality if self.equality == other.equality else None
         return self != before
 
 
 def at_the_first_line(processor, secret_arguments):
     given = {register for position, register in enumerate(processor.ARGUMENTS) if position not in secret_arguments}
     return Knowledge(given | {processor.STACK_POINTER}, given | {processor.STACK_POINTER},
-                     {processor.STACK_POINTER: Value(Base.STACK, 0, True)})
+                     {processor.STACK_POINTER: one_of(Base.STACK, {0})})
 
 
-def following_lines(lines, line_number, labels):
+def what_follows(lines, line_number, labels, before, processor):
+    """The lines where the program can go from there, each with what is known on the way."""
     line = lines[line_number]
-    if isinstance(line, Label) or line.next in (Next.LINE, Next.CALL):
-        return [line_number + 1]
+    if isinstance(line, Label):
+        return [(line_number + 1, before)]
+    after = before.after(line, processor)
+    if line.next in (Next.LINE, Next.CALL):
+        return [(line_number + 1, after)]
     # A label that is not in the function is another function: the work ends there.
-    target = [labels[line.label]] if line.label in labels else []
+    target = [(labels[line.label], after.after_a_jump(line, is_taken=True))] if line.label in labels else []
     if line.next == Next.BRANCH:
-        return [line_number + 1, *target]
+        return [(line_number + 1, after.after_a_jump(line, is_taken=False)), *target]
     return target if line.next == Next.JUMP else []
 
 
@@ -260,9 +335,7 @@ def knowledge_of(lines, processor, secret_arguments):
     waiting = [0]
     while waiting:
         line_number = waiting.pop()
-        line, before = lines[line_number], known[line_number]
-        after = before if isinstance(line, Label) else before.after(line, processor)
-        for following in following_lines(lines, line_number, labels):
+        for following, after in what_follows(lines, line_number, labels, known[line_number], processor):
             if following >= len(lines):
                 continue
             if following not in known:

@@ -295,13 +295,14 @@ p521_schnorr_status p521_schnorr_frost_creation_finish(p521_schnorr_frost_key_sh
     unsigned char secret_share[P521_SCALAR_BYTES];
     if (status == P521_SCHNORR_OK) {
         status = p521_frost_sum_dealt_shares(secret_share, creation, identifier, secret_shares, used_detail);
+        /* Whatever the answer: the shares that were added before a bad one are there too. The acceptance cleans the
+         * stack below its own frame only, and that frame lies over the top of what the sum used. */
+        p521_clean_up();
     }
     if (status == P521_SCHNORR_OK) {
         status =
             p521_schnorr_frost_key_share_accept(key_share, &creation->internal_group, identifier, secret_share, detail);
     } else {
-        /* The acceptance cleans the stack; without it, the shares that were added before the bad one are there. */
-        p521_clean_up();
         p521_schnorr_frost_key_share_clear(key_share);
     }
     p521_wipe(secret_share, sizeof(secret_share));

@@ -290,10 +290,11 @@ static P521_NEVER_INLINE p521_schnorr_status p521_extract_secret(p521_schnorr_se
 }
 
 /* Reads both, and finds t when they hold the same point. */
-static p521_schnorr_status p521_read_and_extract(p521_schnorr_secret_key *adaptor_secret,
-                                                 const p521_schnorr_public_key *adaptor_point,
-                                                 const p521_byte_span *presignature, const p521_byte_span *signature,
-                                                 p521_schnorr_error_detail *detail) {
+static P521_NEVER_INLINE p521_schnorr_status p521_read_and_extract(p521_schnorr_secret_key *adaptor_secret,
+                                                                   const p521_schnorr_public_key *adaptor_point,
+                                                                   const p521_byte_span *presignature,
+                                                                   const p521_byte_span *signature,
+                                                                   p521_schnorr_error_detail *detail) {
     p521_decoded_signature decoded_presignature;
     p521_schnorr_status status = p521_read_presignature(&decoded_presignature, presignature, detail);
     if (status != P521_SCHNORR_OK) {

@@ -118,12 +118,13 @@ static P521_NEVER_INLINE p521_schnorr_status p521_tweak_secret_key(p521_schnorr_
     return status;
 }
 
-/* ---- The public functions. A refused key is written as zeroes. */
+/* ---- The public functions. A refused key is written as zeroes. Each of them cleans the stack itself, right after its
+ * work: the two functions below would clean it under their own frame only, which lies over the top of what the work
+ * used. */
 
-/* Cleans the stack, then writes the key of a point, or zeroes. */
+/* Writes the key of a point, or zeroes. */
 static p521_schnorr_status p521_finish_public_key(p521_schnorr_public_key *public_key, const p521_affine_point *point,
                                                   p521_schnorr_status status) {
-    p521_clean_up();
     if (status == P521_SCHNORR_OK) {
         p521_public_key_set(public_key, point);
     } else {
@@ -132,8 +133,8 @@ static p521_schnorr_status p521_finish_public_key(p521_schnorr_public_key *publi
     return status;
 }
 
+/* Zeroes a key that was refused. */
 static p521_schnorr_status p521_finish_secret_key(p521_schnorr_secret_key *secret_key, p521_schnorr_status status) {
-    p521_clean_up();
     if (status != P521_SCHNORR_OK) {
         p521_schnorr_secret_key_clear(secret_key);
     }
@@ -149,6 +150,7 @@ p521_schnorr_status p521_schnorr_public_key_commit(p521_schnorr_public_key *comm
     const p521_byte_span data_span = {data, data_length_bytes};
     p521_affine_point committed_point;
     p521_schnorr_status status = p521_commit_public_key(&committed_point, internal_key, &data_span);
+    p521_clean_up();
     return p521_finish_public_key(committed_key, &committed_point, status);
 }
 
@@ -160,6 +162,7 @@ p521_schnorr_status p521_schnorr_secret_key_commit(p521_schnorr_secret_key *comm
     (void)p521_start_detail(detail, &own_detail);
     const p521_byte_span data_span = {data, data_length_bytes};
     p521_schnorr_status status = p521_commit_secret_key(committed_key, internal_key, &data_span);
+    p521_clean_up();
     return p521_finish_secret_key(committed_key, status);
 }
 
@@ -192,6 +195,7 @@ p521_schnorr_status p521_schnorr_public_key_add_raw_tweak(p521_schnorr_public_ke
     (void)p521_start_detail(detail, &own_detail);
     p521_affine_point tweaked_point;
     p521_schnorr_status status = p521_tweak_public_key(&tweaked_point, public_key, tweak);
+    p521_clean_up();
     return p521_finish_public_key(tweaked_key, &tweaked_point, status);
 }
 
@@ -202,6 +206,7 @@ p521_schnorr_status p521_schnorr_secret_key_add_raw_tweak(p521_schnorr_secret_ke
     p521_schnorr_error_detail own_detail;
     (void)p521_start_detail(detail, &own_detail);
     p521_schnorr_status status = p521_tweak_secret_key(tweaked_key, secret_key, tweak);
+    p521_clean_up();
     return p521_finish_secret_key(tweaked_key, status);
 }
 

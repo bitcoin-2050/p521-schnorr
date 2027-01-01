@@ -5,6 +5,9 @@
  * keeps a copy of everything that is wiped, call by call: a secret that is computed and is not in that copy
  * was forgotten. The answer does not depend on the compiler.
  *
+ * It also keeps the name of each function that cleans the stack with p521_clean_up. That call cleans below the frame
+ * of the function that makes it: one made somewhere else may leave the top of what the work on a secret used.
+ *
  * It includes the source of the library, with the modules that the program asks for.
  */
 #ifndef TEST_WIPE_RECORDER_H
@@ -15,6 +18,9 @@
 static void test_recording_wipe(void *secret, size_t length_bytes);
 /* From here on, every call of the library goes through the recorder. */
 #define p521_wipe(secret, length_bytes) test_recording_wipe((secret), (length_bytes))
+
+static void test_recording_clean_up(const char *function_name);
+#define p521_clean_up() test_recording_clean_up(__func__)
 
 #include "../../src/p521_schnorr.c"
 
@@ -68,7 +74,39 @@ static void test_recording_wipe(void *secret, size_t length_bytes) {
     (p521_wipe)(secret, length_bytes);
 }
 
+/* More than one call of the library cleans the stack. */
+#define TEST_RECORD_CLEAN_UPS 16u
+
+/* The functions that cleaned the stack since the record was last started, in their order. */
+typedef struct test_clean_up_record {
+    const char *function_names[TEST_RECORD_CLEAN_UPS];
+    /* More than there is room for when some did not fit. */
+    size_t count;
+} test_clean_up_record;
+
+static test_clean_up_record test_record_of_clean_ups;
+
+static void test_recording_clean_up(const char *function_name) {
+    test_clean_up_record *record = &test_record_of_clean_ups;
+    if (record->count < TEST_RECORD_CLEAN_UPS) {
+        record->function_names[record->count] = function_name;
+    }
+    record->count++;
+    (p521_clean_up)();
+}
+
+/* Whether the stack was cleaned by these functions, in this order, and by no other. */
+static int test_was_cleaned_by(const char *const *function_names, size_t count) {
+    const test_clean_up_record *record = &test_record_of_clean_ups;
+    int is_the_same = record->count == count && count <= TEST_RECORD_CLEAN_UPS;
+    for (size_t i = 0; is_the_same && i < count; i++) {
+        is_the_same = strcmp(record->function_names[i], function_names[i]) == 0;
+    }
+    return is_the_same;
+}
+
 static void test_start_record(void) {
+    test_record_of_clean_ups.count = 0;
     test_record_of_wipes.length = 0;
     test_record_of_wipes.call_count = 0;
     test_record_of_wipes.is_full = 0;

@@ -4,6 +4,8 @@
 import dataclasses
 import enum
 
+WORD_BYTES = 8
+
 
 class Unreadable(Exception):
     """An instruction that the reader does not follow: nothing may be said of its function."""
@@ -25,6 +27,8 @@ class Sum:
     constant: int = 0
     # The name of a constant or of a table of the program is part of it.
     has_a_name: bool = False
+    # One of its registers is read by its low half alone, and widened.
+    widens_a_half: bool = False
 
     def registers(self):
         return tuple(register for register, _ in self.terms)
@@ -37,6 +41,14 @@ class Memory:
     size_bytes: int
     # The instruction goes on from there by itself, word after word.
     goes_on: bool = False
+
+
+@dataclasses.dataclass(frozen=True)
+class Equality:
+    """A register, whole or by its low half, beside a number: the flags, or a jump, tell whether they are equal."""
+    register: str
+    number: int
+    size_bytes: int
 
 
 @dataclasses.dataclass(frozen=True)
@@ -53,9 +65,15 @@ class Step:
     result: Sum | None = None
     # It is written in the low half of a register, and the high half becomes zero: the whole is never negative.
     clears_the_high_half: bool = False
+    # The result is not what was loaded, but something computed from it.
+    changes_what_it_loads: bool = False
+    # What the flags that it writes tell, or what its jump follows when it does not read the flags.
+    equality: Equality | None = None
     next: Next = Next.LINE
     # Where a jump goes, or the function that is called.
     label: str = ""
+    # Whether a jump goes to its label when the two are equal, or when they are not. Nothing for another jump.
+    jumps_when_equal: bool | None = None
 
 
 @dataclasses.dataclass(frozen=True)

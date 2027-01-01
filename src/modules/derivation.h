@@ -250,16 +250,25 @@ static P521_NEVER_INLINE p521_schnorr_status p521_walk_secret(p521_schnorr_exten
     return P521_SCHNORR_OK;
 }
 
+/* Copies a key and follows a path from it. The public function does not make the copy itself: what a compiler writes to
+ * the stack to copy a secret must lie below the frame of the function that cleans it. */
+static P521_NEVER_INLINE p521_schnorr_status p521_walk_secret_from(p521_schnorr_extended_secret_key *descendant,
+                                                                   const p521_schnorr_extended_secret_key *start,
+                                                                   const uint32_t *path, size_t path_length,
+                                                                   size_t *position) {
+    p521_secret_key_copy(&descendant->internal_secret_key, &start->internal_secret_key);
+    p521_place_copy(&descendant->internal_place, &start->internal_place);
+    p521_place_copy(&descendant->internal_place_again, &start->internal_place_again);
+    return p521_walk_secret(descendant, path, path_length, position);
+}
+
 p521_schnorr_status p521_schnorr_extended_secret_key_derive(p521_schnorr_extended_secret_key *descendant,
                                                             const p521_schnorr_extended_secret_key *start,
                                                             const uint32_t *path, size_t path_length,
                                                             p521_schnorr_error_detail *detail) {
     p521_schnorr_error_detail own_detail;
     p521_schnorr_error_detail *used_detail = p521_start_detail(detail, &own_detail);
-    p521_secret_key_copy(&descendant->internal_secret_key, &start->internal_secret_key);
-    p521_place_copy(&descendant->internal_place, &start->internal_place);
-    p521_place_copy(&descendant->internal_place_again, &start->internal_place_again);
-    p521_schnorr_status status = p521_walk_secret(descendant, path, path_length, &used_detail->index);
+    p521_schnorr_status status = p521_walk_secret_from(descendant, start, path, path_length, &used_detail->index);
     p521_clean_up();
     if (status != P521_SCHNORR_OK) {
         p521_schnorr_extended_secret_key_clear(descendant);
@@ -438,18 +447,26 @@ p521_schnorr_extended_public_key_serialize(const p521_schnorr_extended_public_ke
     return P521_SCHNORR_OK;
 }
 
+/* Reads the place, the chain code and the secret. */
+static P521_NEVER_INLINE p521_schnorr_status
+p521_read_secret_envelope(p521_schnorr_extended_secret_key *extended_secret_key, const unsigned char *bytes,
+                          size_t length_bytes, p521_schnorr_error_detail *detail) {
+    p521_schnorr_status status = p521_read_envelope(&extended_secret_key->internal_place, P521_ENVELOPE_SECRET_KIND,
+                                                    bytes, length_bytes, detail);
+    if (status != P521_SCHNORR_OK) {
+        return status;
+    }
+    p521_place_copy(&extended_secret_key->internal_place_again, &extended_secret_key->internal_place);
+    return p521_read_secret_key(&extended_secret_key->internal_secret_key, &bytes[P521_ENVELOPE_KEY_AT]);
+}
+
 p521_schnorr_status p521_schnorr_extended_secret_key_parse(p521_schnorr_extended_secret_key *extended_secret_key,
                                                            const unsigned char *bytes, size_t length_bytes,
                                                            p521_schnorr_error_detail *detail) {
     p521_schnorr_error_detail own_detail;
     p521_schnorr_error_detail *used_detail = p521_start_detail(detail, &own_detail);
-    p521_schnorr_status status = p521_read_envelope(&extended_secret_key->internal_place, P521_ENVELOPE_SECRET_KIND,
-                                                    bytes, length_bytes, used_detail);
-    if (status == P521_SCHNORR_OK) {
-        p521_place_copy(&extended_secret_key->internal_place_again, &extended_secret_key->internal_place);
-        status = p521_schnorr_secret_key_parse(&extended_secret_key->internal_secret_key, &bytes[P521_ENVELOPE_KEY_AT],
-                                               P521_SCALAR_BYTES, used_detail);
-    }
+    p521_schnorr_status status = p521_read_secret_envelope(extended_secret_key, bytes, length_bytes, used_detail);
+    p521_clean_up();
     if (status != P521_SCHNORR_OK) {
         p521_schnorr_extended_secret_key_clear(extended_secret_key);
     }
