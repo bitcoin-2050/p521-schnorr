@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.16)
 string(COMPARE EQUAL "${CMAKE_BUILD_TYPE}$ENV{CMAKE_BUILD_TYPE}" "" BITCOIN2050_P521_SCHNORR_NO_TYPE_WAS_CHOSEN)
 
 project(bitcoin2050_p521_schnorr
-  VERSION 1.0.0
+  VERSION 1.1.0
   DESCRIPTION "Schnorr signatures on the curve P-521, in C99"
   HOMEPAGE_URL "https://bitcoin2050.org"
   LANGUAGES C
@@ -29,12 +29,13 @@ option(BITCOIN2050_P521_SCHNORR_BUILD_DIFFERENTIAL
 option(BITCOIN2050_P521_SCHNORR_WARNINGS_AS_ERRORS "Stop at the first compiler warning." OFF)
 
 # The modules, each one off unless you ask for it. A module is one more header.
-set(BITCOIN2050_P521_SCHNORR_MODULES tweak derivation musig2 adaptor frost)
+set(BITCOIN2050_P521_SCHNORR_MODULES tweak derivation musig2 adaptor frost bip)
 option(BITCOIN2050_P521_SCHNORR_MODULE_TWEAK "Keys that commit to data, and sums of a key and a number." OFF)
 option(BITCOIN2050_P521_SCHNORR_MODULE_DERIVATION "A tree of keys from one seed." OFF)
 option(BITCOIN2050_P521_SCHNORR_MODULE_MUSIG2 "One signature made by several keys together." OFF)
 option(BITCOIN2050_P521_SCHNORR_MODULE_ADAPTOR "Signatures locked to a secret, which they reveal." OFF)
 option(BITCOIN2050_P521_SCHNORR_MODULE_FROST "A shared key, and signatures by some of its members." OFF)
+option(BITCOIN2050_P521_SCHNORR_MODULE_BIP "The format of the draft BIP for secp521r1, beside that of libp521." OFF)
 
 if(BITCOIN2050_P521_SCHNORR_IS_TOP_LEVEL AND NOT CMAKE_CONFIGURATION_TYPES
     AND (NOT CMAKE_BUILD_TYPE OR (MSVC AND BITCOIN2050_P521_SCHNORR_NO_TYPE_WAS_CHOSEN)))
@@ -128,7 +129,8 @@ endif()
 
 set(BITCOIN2050_P521_SCHNORR_WARNINGS "")
 if(BITCOIN2050_P521_SCHNORR_IS_TOP_LEVEL)
-  if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+  # For clang-cl, -Wall means every warning that Clang has.
+  if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU" AND NOT MSVC)
     list(APPEND BITCOIN2050_P521_SCHNORR_WARNINGS
       -Wall -Wextra -pedantic -Wvla -Wshadow -Wstrict-prototypes -Wmissing-prototypes -Wundef -Wcast-align)
     if(BITCOIN2050_P521_SCHNORR_WARNINGS_AS_ERRORS)

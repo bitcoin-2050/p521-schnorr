@@ -133,6 +133,10 @@ class ReaderTests(unittest.TestCase):
             with self.assertRaisesRegex(read_library.UnknownProcessor, target):
                 read_library.processor_of(target)
 
+    def test_breaking_clang_cl_is_refused_by_its_name(self):
+        with self.assertRaisesRegex(read_library.UnknownProcessor, "clang-cl"):
+            read_library.target_of(["C:/Program Files/LLVM/bin/clang-cl.exe"])
+
     def test_neutral_a_choice_by_a_mask_or_by_a_conditional_move_is_not_a_jump(self):
         for processor, text in CHOICE_WITHOUT_A_JUMP.items():
             with self.subTest(processor=processor.__name__):

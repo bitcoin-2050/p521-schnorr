@@ -32,7 +32,7 @@ extern "C" {
 
 /* The version of this library. */
 #define P521_SCHNORR_VERSION_MAJOR 1
-#define P521_SCHNORR_VERSION_MINOR 0
+#define P521_SCHNORR_VERSION_MINOR 1
 #define P521_SCHNORR_VERSION_PATCH 0
 
 /* The draft of libp521 this version follows. Two drafts never accept each other's signatures. */
@@ -82,6 +82,8 @@ typedef enum p521_schnorr_status {
     P521_SCHNORR_SECRET_KEY_NOT_BELOW_ORDER = 21,
     /* A secret key of zero, or one that was cleared or never read. */
     P521_SCHNORR_SECRET_KEY_ZERO = 22,
+    /* The first byte of a secret key is not one of the format of the draft BIP (p521_schnorr_bip.h): first_byte. */
+    P521_SCHNORR_SECRET_KEY_WRONG_FIRST_BYTE = 23,
 
     /* The nonce came out as zero. The probability is about 2^-521: it does not happen. */
     P521_SCHNORR_SIGN_NONCE_IS_ZERO = 30,
@@ -91,6 +93,8 @@ typedef enum p521_schnorr_status {
     /* A multiplication gave a point that is not on the curve, or a key is no longer the one that was read: the
      * processor or the memory failed. Nothing was given out. */
     P521_SCHNORR_COMPUTATION_FAULT = 32,
+    /* A message that is too long for the draft BIP to sign (p521_schnorr_bip.h): length_bytes. */
+    P521_SCHNORR_SIGN_MESSAGE_TOO_LONG = 33,
 
     /* A batch of no signature. */
     P521_SCHNORR_BATCH_EMPTY = 40,

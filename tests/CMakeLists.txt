@@ -41,8 +41,8 @@ add_suite(test_wiping test_wiping.c)
 # What the functions of examples/ leave of a secret key: people copy them.
 add_suite(test_examples test_examples.c)
 target_compile_definitions(test_examples PRIVATE P521_SCHNORR_MODULE_MUSIG2)
-if(CMAKE_C_FLAGS MATCHES "sanitize=[a-z,]*address")
-  # Its derived tests search the stack, and the address sanitizer moves the variables off the stack.
+if(CMAKE_C_FLAGS MATCHES "sanitize=[a-z,]*(address|thread)")
+  # Its derived tests search the stack, which these two sanitizers use: see test_secrets.h.
   set_tests_properties(test_examples.derived PROPERTIES DISABLED TRUE)
 endif()
 
@@ -63,7 +63,7 @@ endforeach()
 # What the example that signs files leaves of the key, on the stack and on the disk.
 if(UNIX)
   add_suite(test_file_signer test_file_signer.c)
-  if(CMAKE_C_FLAGS MATCHES "sanitize=[a-z,]*address")
+  if(CMAKE_C_FLAGS MATCHES "sanitize=[a-z,]*(address|thread)")
     set_tests_properties(test_file_signer.derived PROPERTIES DISABLED TRUE)
   endif()
 endif()
@@ -92,6 +92,21 @@ foreach(suite IN ITEMS p521_schnorr ${BITCOIN2050_P521_SCHNORR_MODULES})
   endif()
   add_test(NAME test_${suite}_without_cleaning.derived COMMAND test_${suite}_without_cleaning test_derived_)
 endforeach()
+
+# Without its vectors, a suite says so and stops, rather than test nothing.
+bitcoin2050_p521_schnorr_add_internal_program(test_without_vectors test_tweak.c)
+target_compile_definitions(test_without_vectors PRIVATE
+  P521_SCHNORR_MODULE_TWEAK
+  P521_SCHNORR_TEST_DATA_DIRECTORY="${CMAKE_CURRENT_BINARY_DIR}/a_folder_without_vectors"
+  P521_SCHNORR_TEST_BUILD_VERSION="${PROJECT_VERSION}"
+)
+if(Threads_FOUND)
+  target_link_libraries(test_without_vectors PRIVATE Threads::Threads)
+endif()
+add_test(NAME p521_schnorr.breaking_a_suite_without_its_vectors_stops
+  COMMAND test_without_vectors test_passing_every_commitment_of_the_reference_is_reproduced)
+set_tests_properties(p521_schnorr.breaking_a_suite_without_its_vectors_stops PROPERTIES
+  PASS_REGULAR_EXPRESSION "no vector read from")
 
 add_suite(test_module_wiping test_module_wiping.c)
 target_compile_definitions(test_module_wiping PRIVATE ${every_module})
@@ -148,7 +163,7 @@ if(Python3_FOUND AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     set(name p521_schnorr.derived_no_secret_decides_a_jump_or_an_address_at_${level})
     add_test_of_this_machine(NAME ${name} COMMAND ${Python3_EXECUTABLE} -I
       "${CMAKE_CURRENT_SOURCE_DIR}/machine_code/read_library.py" ${compiler_of_this_machine} -${level})
-    # A processor that the reader does not know.
+    # A processor or a compiler that the reader does not know.
     set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 3)
   endforeach()
   list(JOIN compiler_of_this_machine " " compiler_command)

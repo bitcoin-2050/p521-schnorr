@@ -44,6 +44,7 @@ int main(int argument_count, char **arguments) {
         TEST_CASE(test_breaking_one_byte_too_many_is_refused),
         TEST_CASE(test_breaking_the_opposite_of_the_nonce_point_fails_the_equation),
         TEST_CASE(test_breaking_a_response_of_exactly_n_is_refused),
+        TEST_CASE(test_neutral_the_line_ends_of_windows_change_nothing),
         TEST_CASE(test_neutral_a_response_of_zero_goes_to_the_equation),
         TEST_CASE(test_breaking_each_key_refusal_has_its_status),
         TEST_CASE(test_breaking_a_refusal_zeroes_the_key_that_was_there),

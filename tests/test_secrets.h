@@ -13,15 +13,19 @@
 #include "test_secret_values.h"
 #include "test_support.h"
 
-/* The search needs POSIX threads or the fibers of Windows, and a stack that is not the sanitizer's. */
-#if defined(__SANITIZE_ADDRESS__)
-#define TEST_HAS_ADDRESS_SANITIZER 1
+/*
+ * The search needs POSIX threads or the fibers of Windows, and a stack and registers that hold the work of the library
+ * alone. The address sanitizer moves the variables to a stack of its own. The thread sanitizer adds calls to its own
+ * functions, which copy what the library reads.
+ */
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#define TEST_SANITIZER_USES_THE_STACK 1
 #elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define TEST_HAS_ADDRESS_SANITIZER 1
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+#define TEST_SANITIZER_USES_THE_STACK 1
 #endif
 #endif
-#if (defined(__unix__) || defined(__APPLE__) || defined(_WIN32)) && !defined(TEST_HAS_ADDRESS_SANITIZER)
+#if (defined(__unix__) || defined(__APPLE__) || defined(_WIN32)) && !defined(TEST_SANITIZER_USES_THE_STACK)
 #define TEST_CAN_SEARCH_THE_STACK 1
 #endif
 

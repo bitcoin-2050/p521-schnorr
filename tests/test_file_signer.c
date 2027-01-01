@@ -5,7 +5,10 @@
  * functions run on a stack of ours, which is then searched for the key. The random bytes come from here, so that
  * the search knows them.
  */
+/* The BSDs hide flock from a program that asks for POSIX by name. */
+#if !defined(__FreeBSD__) && !defined(__NetBSD__) && !defined(__OpenBSD__)
 #define _POSIX_C_SOURCE 200809L
+#endif
 /* flock and F_FULLFSYNC on macOS, and flock with glibc. */
 #define _DARWIN_C_SOURCE
 #define _DEFAULT_SOURCE

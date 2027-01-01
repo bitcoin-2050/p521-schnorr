@@ -616,6 +616,7 @@ static void p521_command_batch(const oracle_request *request) {
 #include "frost_commands.h"
 #include "musig2_commands.h"
 #include "tweak_commands.h"
+#include "bip_commands.h"
 
 /* One command name and its handler. */
 typedef struct p521_oracle_command {
@@ -643,6 +644,9 @@ static int p521_oracle_handle(const oracle_request *request) {
         {"p521-split-signature", p521_command_split_signature},
         {"p521-join-signature", p521_command_join_signature},
         {"p521-batch", p521_command_batch},
+        {"p521-bip-public-key", p521_command_bip_public_key},
+        {"p521-bip-sign", p521_command_bip_sign},
+        {"p521-bip-verify", p521_command_bip_verify},
         {"p521-tweak-commit-public", p521_command_tweak_commit_public},
         {"p521-tweak-commit-secret", p521_command_tweak_commit_secret},
         {"p521-tweak-verify", p521_command_tweak_verify},

@@ -29,11 +29,13 @@ static const char *const status_texts[] = {
     [P521_SCHNORR_SECRET_KEY_NOT_BELOW_ORDER] =
         "the secret key is not below the order of the curve: is it a public key?",
     [P521_SCHNORR_SECRET_KEY_ZERO] = "the secret key is zero, or was cleared",
+    [P521_SCHNORR_SECRET_KEY_WRONG_FIRST_BYTE] = "the first byte is not that of a secret key: is it a public key?",
 
     [P521_SCHNORR_SIGN_NONCE_IS_ZERO] = "the nonce is zero",
     [P521_SCHNORR_SIGN_SELF_VERIFICATION_FAILED] =
         "the signature just made does not verify: the processor or the memory failed",
     [P521_SCHNORR_COMPUTATION_FAULT] = "a point came out wrong or a key changed: the processor or the memory failed",
+    [P521_SCHNORR_SIGN_MESSAGE_TOO_LONG] = "the message is too long to be signed",
 
     [P521_SCHNORR_BATCH_EMPTY] = "the batch has no signature",
     [P521_SCHNORR_BATCH_INVALID_SIGNATURE] = "a signature of the batch is bad",

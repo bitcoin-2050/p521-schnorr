@@ -25,7 +25,7 @@ from flow import BRANCH, findings  # noqa: E402
 from step import Label, Unreadable  # noqa: E402
 
 LIBRARY = pathlib.Path(__file__).resolve().parent.parent.parent
-MODULES = ("TWEAK", "DERIVATION", "MUSIG2", "ADAPTOR", "FROST")
+MODULES = ("TWEAK", "DERIVATION", "MUSIG2", "ADAPTOR", "FROST", "BIP")
 PROCESSORS = {"x86_64": x86_64, "amd64": x86_64, "aarch64": aarch64, "arm64": aarch64}
 # Windows gives the arguments in other registers.
 OTHER_CONVENTIONS = ("windows", "mingw", "cygwin", "msvc")
@@ -73,6 +73,7 @@ SECRET_FUNCTIONS = {
     "p521_limbs_from_bytes": ((), 0),
     "p521_bytes_from_limbs": ((), 0),
     "p521_keccak_permute": ((), 0),
+    "p521_sha256_compress_block": ((), 0),
 }
 # Too large, and called from too many places, to be put inside another one: without it, nothing was read.
 ALWAYS_THERE = "p521_multiply_generator_secret"
@@ -104,6 +105,9 @@ READABLE_FROM_GCC = ("-fno-ipa-ra",)
 
 
 def target_of(compiler):
+    if pathlib.PurePath(compiler[0]).stem == "clang-cl":
+        raise UnknownProcessor("this program does not read what clang-cl makes: it gives the options of Clang and GCC, "
+                               "which clang-cl does not take")
     return output_of([*compiler, "-dumpmachine"]).strip()
 
 
@@ -159,7 +163,8 @@ def main():
         raise SystemExit(__doc__)
     compiler = sys.argv[1:]
     try:
-        found = read_functions(machine_code_of(compiler), processor_of(target_of(compiler)))
+        processor = processor_of(target_of(compiler))
+        found = read_functions(machine_code_of(compiler), processor)
     except UnknownProcessor as reason:
         print(reason, file=sys.stderr)
         return NOT_FOR_THIS_PROCESSOR

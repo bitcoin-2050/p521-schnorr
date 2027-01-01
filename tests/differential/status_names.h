@@ -40,6 +40,10 @@ static const char *p521_status_name(p521_schnorr_status status) {
         return "secret-key-wrong-length";
     case P521_SCHNORR_SECRET_KEY_NOT_BELOW_ORDER:
         return "secret-key-not-below-order";
+    case P521_SCHNORR_SECRET_KEY_WRONG_FIRST_BYTE:
+        return "secret-key-wrong-first-byte";
+    case P521_SCHNORR_SIGN_MESSAGE_TOO_LONG:
+        return "sign-message-too-long";
     case P521_SCHNORR_SECRET_KEY_ZERO:
         return "secret-key-zero";
     case P521_SCHNORR_SIGN_NONCE_IS_ZERO:
@@ -206,13 +210,14 @@ static const char *p521_status_name(p521_schnorr_status status) {
 static int p521_status_has_length(p521_schnorr_status status) {
     return status == P521_SCHNORR_PUBLIC_KEY_WRONG_LENGTH || status == P521_SCHNORR_SIGNATURE_WRONG_LENGTH ||
            status == P521_SCHNORR_SECRET_KEY_WRONG_LENGTH || status == P521_SCHNORR_SEED_WRONG_LENGTH ||
-           status == P521_SCHNORR_EXTENDED_KEY_WRONG_LENGTH || status == P521_SCHNORR_PRESIGNATURE_WRONG_LENGTH;
+           status == P521_SCHNORR_EXTENDED_KEY_WRONG_LENGTH || status == P521_SCHNORR_PRESIGNATURE_WRONG_LENGTH ||
+           status == P521_SCHNORR_SIGN_MESSAGE_TOO_LONG;
 }
 
 /* Whether a status carries a first byte. */
 static int p521_status_has_first_byte(p521_schnorr_status status) {
     return status == P521_SCHNORR_PUBLIC_KEY_RESERVED_BITS_SET || status == P521_SCHNORR_SIGNATURE_RESERVED_BITS_SET ||
-           status == P521_SCHNORR_EXTENDED_KEY_WRONG_KIND ||
+           status == P521_SCHNORR_EXTENDED_KEY_WRONG_KIND || status == P521_SCHNORR_SECRET_KEY_WRONG_FIRST_BYTE ||
            status == P521_SCHNORR_MUSIG_PUBLIC_NONCE_RESERVED_BITS_SET ||
            status == P521_SCHNORR_PRESIGNATURE_RESERVED_BITS_SET ||
            status == P521_SCHNORR_FROST_PUBLIC_NONCE_RESERVED_BITS_SET;

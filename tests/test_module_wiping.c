@@ -620,6 +620,102 @@ static void test_derived_the_shares_of_a_creation_are_wiped(test_context *contex
     CHECK_INTEGER(context, test_count_wipes_of(module_second_word(secret_share)), 1u);
 }
 
+/* ---- The format of the draft BIP. */
+
+static uint64_t module_first_word(const void *bytes) {
+    uint64_t word = 0;
+    memcpy(&word, bytes, sizeof(word));
+    return word;
+}
+
+/* The words of the schedule and the working variables, as they are after the last round. */
+static void test_derived_sha256_wipes_what_it_computes(test_context *context) {
+    test_generator generator = {TEST_SEED + 720u};
+    p521_sha256_block block;
+    test_fill(&generator, block.bytes, sizeof(block.bytes));
+    uint32_t ring[P521_SHA256_BLOCK_WORDS];
+    p521_sha256_block_words(ring, &block);
+    for (size_t i = 0; i < 3u; i++) {
+        p521_sha256_next_sixteen_words(ring);
+    }
+    p521_sha256_state state;
+    p521_sha256_copy_state(&state, &P521_SHA256_INITIAL_STATE);
+    test_start_record();
+    p521_sha256_compress_block(&state, &block);
+    uint32_t working[P521_SHA256_STATE_WORDS];
+    for (size_t i = 0; i < P521_SHA256_STATE_WORDS; i++) {
+        working[i] = state.words[i] - P521_SHA256_INITIAL_STATE.words[i];
+    }
+    CHECK_INTEGER(context, test_count_wipes_of(module_first_word(ring)), 1u);
+    CHECK_INTEGER(context, test_count_wipes_of(module_first_word(working)), 1u);
+}
+
+/* The hash of the beginning, the one of the last ending and its answer: each of them gives bytes of the nonce. */
+static void test_derived_an_expansion_wipes_its_hashes(test_context *context) {
+    test_generator generator = {TEST_SEED + 721u};
+    unsigned char input[P521_SCALAR_BYTES];
+    test_fill(&generator, input, sizeof(input));
+    const p521_byte_span inputs[1] = {{input, sizeof(input)}};
+    p521_sha256 common;
+    unsigned char number[P521_BIP_COUNTER_BYTES];
+    p521_bip_start_hash(&common, &P521_BIP_NONCE_TAG);
+    p521_bip_write_number(number, sizeof(input));
+    p521_sha256_absorb(&common, number, sizeof(number));
+    p521_sha256_absorb(&common, input, sizeof(input));
+    p521_sha256 last = common;
+    p521_bip_write_number(number, 2u);
+    p521_sha256_absorb(&last, number, sizeof(number));
+    unsigned char hash[P521_SHA256_BYTES];
+    p521_sha256_finish(&last, hash);
+
+    unsigned char output[P521_SCALAR_BYTES];
+    test_start_record();
+    p521_bip_expand(output, &P521_BIP_NONCE_TAG, inputs, 1u);
+    CHECK_INTEGER(context, test_count_wipes_of(module_first_word(common.state.words)), 1u);
+    CHECK_INTEGER(context, test_count_wipes_of(module_first_word(last.state.words)), 1u);
+    CHECK_INTEGER(context, test_count_wipes_of(module_first_word(hash)), 1u);
+}
+
+/* The mask is wiped with the secret, the nonce and the response, that lie in the same place. */
+static void test_derived_signing_for_the_bip_wipes_its_secrets(test_context *context) {
+    module_inputs inputs;
+    module_draw_inputs(context, &inputs, TEST_SEED + 722u);
+    static const unsigned char auxiliary[P521_SCHNORR_AUXILIARY_BYTES] = {3u};
+    const p521_byte_span message = {inputs.tweak_bytes, sizeof(inputs.tweak_bytes)};
+    unsigned char public_key[P521_POINT_BYTES];
+    p521_schnorr_bip_public_key_serialize(&inputs.secret_key.internal_public_key, public_key);
+    const p521_byte_span mask_inputs[2] = {{auxiliary, sizeof(auxiliary)}, {public_key, sizeof(public_key)}};
+    unsigned char mask[P521_SCALAR_BYTES];
+    p521_bip_expand(mask, &P521_BIP_AUXILIARY_TAG, mask_inputs, 2u);
+
+    p521_signature_parts parts;
+    p521_affine_point nonce_point;
+    test_start_record();
+    CHECK_INTEGER(context, p521_bip_sign_parts(&parts, &nonce_point, &inputs.secret_key, &message, auxiliary),
+                  P521_SCHNORR_OK);
+    CHECK_INTEGER(context, test_count_wipes_of(module_second_word(mask)), 1u);
+}
+
+/* With a good signature of the same nonce, a bad one gives the key. */
+static void test_breaking_a_bad_signature_for_the_bip_is_wiped(test_context *context) {
+    module_inputs inputs;
+    module_draw_inputs(context, &inputs, TEST_SEED + 723u);
+    inputs.secret_key.internal_secret_words[3] ^= 4u;
+    static const unsigned char auxiliary[P521_SCHNORR_AUXILIARY_BYTES] = {4u};
+    const p521_byte_span message = {inputs.tweak_bytes, sizeof(inputs.tweak_bytes)};
+    p521_signature_parts parts;
+    p521_affine_point nonce_point;
+    CHECK_INTEGER(context, p521_bip_sign_parts(&parts, &nonce_point, &inputs.secret_key, &message, auxiliary),
+                  P521_SCHNORR_OK);
+    unsigned char signature[P521_SCHNORR_SIGNATURE_BYTES];
+    test_start_record();
+    CHECK_INTEGER(
+        context,
+        p521_schnorr_bip_sign(&inputs.secret_key, message.bytes, message.length_bytes, auxiliary, signature, NULL),
+        P521_SCHNORR_SIGN_SELF_VERIFICATION_FAILED);
+    CHECK_INTEGER(context, test_count_wipes_of(module_second_word(parts.response)), 1u);
+}
+
 /* ---- The count itself. */
 
 static void test_passing_the_count_is_of_calls_and_not_of_copies(test_context *context) {
@@ -660,6 +756,7 @@ int main(int argument_count, char **arguments) {
     static const test_case cases[] = {
         TEST_CASE(test_passing_the_count_is_of_calls_and_not_of_copies),
         TEST_CASE(test_breaking_a_refused_tweak_is_wiped),
+        TEST_CASE(test_breaking_a_bad_signature_for_the_bip_is_wiped),
         TEST_CASE(test_neutral_two_calls_do_not_make_a_word),
         TEST_CASE(test_inverse_a_public_value_is_not_in_the_record),
         TEST_CASE(test_derived_the_hash_of_a_commitment_is_wiped),
@@ -679,6 +776,9 @@ int main(int argument_count, char **arguments) {
         TEST_CASE(test_derived_the_values_of_a_threshold_nonce_are_wiped),
         TEST_CASE(test_derived_the_parts_of_a_threshold_share_are_wiped),
         TEST_CASE(test_derived_the_shares_of_a_creation_are_wiped),
+        TEST_CASE(test_derived_sha256_wipes_what_it_computes),
+        TEST_CASE(test_derived_an_expansion_wipes_its_hashes),
+        TEST_CASE(test_derived_signing_for_the_bip_wipes_its_secrets),
     };
     const char *filter = argument_count > 1 ? arguments[1] : NULL;
     return test_run_suite("test_module_wiping", cases, TEST_CASE_COUNT(cases), filter);

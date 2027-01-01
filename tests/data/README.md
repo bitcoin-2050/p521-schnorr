@@ -18,6 +18,19 @@ python3 tests/differential/make_vectors.py tests/data
 | `threshold_signatures.txt` | 12 | name, dealer keys, identifiers (2 bytes each), random bytes, message, hash of the group, secret shares, public nonces, shares, signature |
 | `key_creations.txt` | 6 | name, context, threshold (1 byte), keys of the members, auxiliary bytes, proofs, commitment of the group, transcript, secret shares |
 
+Four files come from the draft BIP for secp521r1 instead, [BitcoinWaystone/bips](https://github.com/BitcoinWaystone/bips) at commit `32ad551193791e36c4aad572d3f42951129798d9`, whose auxiliary files are available under CC0 1.0 or the MIT license. [take_bip_vectors.py](../differential/take_bip_vectors.py) writes them as the tests read them, and changes no value:
+
+```sh
+python3 tests/differential/take_bip_vectors.py <the folder bip-schnorr-secp521r1 of that commit> tests/data
+```
+
+| File | Lines | Fields of a line |
+| --- | ---: | --- |
+| `bip_signatures.txt` | 22 | name, secret key, auxiliary bytes, message, public key, signature |
+| `bip_verifications.txt` | 91 | name, whether it is valid (`01` or `00`), message, public key, signature |
+| `bip_refused_secret_keys.txt` | 12 | name, secret key |
+| `bip_points.txt` | 13 | name, encoded point, its two coordinates, empty if it must be refused |
+
 Bytes are hexadecimal, `-` is an empty field. `signatures.txt` begins with the smallest and the largest secret keys, then messages around the blocks of 136 bytes of SHAKE256.
 
 In the files of the signatures by several people and of the keys created together, a field holds the values of all the members one after the other. A mode is a letter: what the member knew when it drew its nonce, `m` the message, `g` the group only, `k` nothing but its key.

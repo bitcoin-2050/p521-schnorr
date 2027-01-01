@@ -204,6 +204,19 @@ static int timing_prepare_shared(timing_modules *modules) {
                                             NULL) == P521_SCHNORR_OK;
 }
 
+/* Signing in the format of the draft BIP, without its verification. */
+static void timing_bip_sign_parts(void *operation_context, size_t place) {
+    const timing_modules *modules = (const timing_modules *)operation_context;
+    static const unsigned char message[] = "a fixed message of the timing test";
+    static const unsigned char auxiliary[P521_SCHNORR_AUXILIARY_BYTES] = {7u};
+    const p521_byte_span message_span = {message, sizeof(message) - 1u};
+    p521_signature_parts parts;
+    p521_affine_point nonce_point;
+    p521_schnorr_status status =
+        p521_bip_sign_parts(&parts, &nonce_point, timing_key(&modules->inputs, place), &message_span, auxiliary);
+    timing_sink ^= (uint64_t)parts.response[1] ^ (uint64_t)status;
+}
+
 /* Returns 0 when a step of the preparation is refused: the trial would then time a refusal. */
 static int timing_prepare_modules(timing_modules *modules, uint64_t *random_state) {
     timing_prepare(&modules->inputs, random_state);

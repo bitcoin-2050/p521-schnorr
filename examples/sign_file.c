@@ -14,7 +14,8 @@
  *   cc -std=c99 -O2 -Iinclude examples/sign_file.c src/p521_schnorr.c src/p521_schnorr_status_text.c \
  *       src/p521_schnorr_key_pair.c -o sign_file
  */
-#ifndef _POSIX_C_SOURCE
+/* The BSDs hide flock from a program that asks for POSIX by name. */
+#if !defined(_POSIX_C_SOURCE) && !defined(__FreeBSD__) && !defined(__NetBSD__) && !defined(__OpenBSD__)
 #define _POSIX_C_SOURCE 200809L
 #endif
 /* F_FULLFSYNC on macOS. */

@@ -277,3 +277,6 @@ p521_schnorr_status p521_schnorr_verify_batch(const p521_schnorr_batch_item *ite
 #if defined(P521_SCHNORR_MODULE_FROST)
 #include "modules/frost.h"
 #endif
+#if defined(P521_SCHNORR_MODULE_BIP)
+#include "modules/bip.h"
+#endif

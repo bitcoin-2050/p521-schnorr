@@ -15,7 +15,7 @@ GCC = os.environ.get("GCC", "gcc")
 JOBS = str(min(4, os.cpu_count() or 1))
 PREFIX = "BITCOIN2050_P521_SCHNORR"
 
-EVERY_MODULE = tuple(f"-D{PREFIX}_MODULE_{module}=ON" for module in ("TWEAK", "DERIVATION", "MUSIG2", "ADAPTOR", "FROST"))
+EVERY_MODULE = tuple(f"-D{PREFIX}_MODULE_{module}=ON" for module in ("TWEAK", "DERIVATION", "MUSIG2", "ADAPTOR", "FROST", "BIP"))
 PORTABLE_INTEGERS = f"-D{PREFIX}_PORTABLE_INT128=ON"
 ADDRESS_SANITIZER = "-O1 -fsanitize=address,undefined -fno-sanitize-recover=all"
 MEMORY_SANITIZER = "-O1 -fsanitize=memory -fno-sanitize-recover=all -fno-omit-frame-pointer"
@@ -44,6 +44,7 @@ COMPARISONS = (
     ("joint signatures (MuSig2), against Python", "100", ("musig2",)),
     ("adaptor signatures, against Python", "100", ("adaptor",)),
     ("threshold signatures (FROST), against Python", "100", ("frost",)),
+    ("the format of the draft BIP, against Python", "100", ("bip",)),
 )
 SAME_VECTORS = """
 for file in "$0"/*.txt; do

@@ -9,6 +9,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "support/hex.h"
@@ -136,16 +138,14 @@ static int test_read_line(test_vector *vector, const char *line, const char *lin
 
 typedef void (*test_vector_check)(test_context *context, const test_vector *vector);
 
-/* Calls `check` on every line of a vector file; a file that cannot be read, or that holds another
- * number of lines, fails the test. */
+/* Calls `check` on every line of a vector file; another number of lines fails the test. Without a line, or when
+ * one cannot be read, it says so and stops the program: a test has nothing to say without its vectors. */
 static void test_for_each_vector(test_context *context, const char *path, size_t expected_count, size_t expected_values,
                                  test_vector_check check) {
     static char contents[TEST_FILE_CAPACITY];
     static test_vector vector;
-    int was_read = read_text_file(contents, sizeof(contents), path);
-    CHECK(context, was_read);
-    if (!was_read) {
-        return;
+    if (!read_text_file(contents, sizeof(contents), path)) {
+        contents[0] = '\0';
     }
     size_t count = 0;
     const char *line = contents;
@@ -156,14 +156,18 @@ static void test_for_each_vector(test_context *context, const char *path, size_t
             return;
         }
         if (*line != '#') {
-            int is_well_formed = test_read_line(&vector, line, line_end) && vector.value_count == expected_values;
-            CHECK(context, is_well_formed);
-            if (is_well_formed) {
-                check(context, &vector);
+            if (!test_read_line(&vector, line, line_end) || vector.value_count != expected_values) {
+                count = 0;
+                break;
             }
+            check(context, &vector);
             count++;
         }
         line = line_end + 1;
+    }
+    if (count == 0) {
+        fprintf(stderr, "no vector read from %s\n", path);
+        exit(EXIT_FAILURE);
     }
     CHECK_INTEGER(context, count, expected_count);
 }

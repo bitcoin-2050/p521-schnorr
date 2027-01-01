@@ -202,6 +202,13 @@ static void test_breaking_a_response_of_exactly_n_is_refused(test_context *conte
                   P521_SCHNORR_RESPONSE_NOT_BELOW_ORDER);
 }
 
+/* On Windows, Git may end the lines of a vector file with CR LF. */
+static void test_neutral_the_line_ends_of_windows_change_nothing(test_context *context) {
+    char text[] = "# a comment\r\nname 0011\r\n\r\nlast";
+    keep_line_feeds_only(text);
+    CHECK(context, strcmp(text, "# a comment\nname 0011\n\nlast") == 0);
+}
+
 /* The draft asks only s < n: s = 0 is not refused for its value, the equation decides. */
 static void test_neutral_a_response_of_zero_goes_to_the_equation(test_context *context) {
     test_signed_case signed_case;

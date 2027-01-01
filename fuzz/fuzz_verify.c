@@ -58,7 +58,7 @@ static p521_schnorr_status fuzz_verify_batch(const p521_schnorr_public_key *publ
 static void fuzz_verifying(const fuzz_input *input) {
     p521_schnorr_public_key public_key;
     if (p521_schnorr_public_key_parse(&public_key, input->key, FUZZ_KEY_BYTES, NULL) != P521_SCHNORR_OK) {
-        fuzz_require(fuzz_is_zero(public_key.internal_encoding, sizeof(public_key.internal_encoding)));
+        fuzz_require(fuzz_is_refused_key(&public_key));
         fuzz_require(p521_schnorr_verify(&public_key, input->message, input->message_length, input->signature,
                                          input->signature_length, NULL) == P521_SCHNORR_PUBLIC_KEY_NOT_ON_CURVE);
         return;

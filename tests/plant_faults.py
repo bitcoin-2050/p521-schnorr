@@ -21,7 +21,7 @@ import sys
 
 LIBRARY = pathlib.Path(__file__).resolve().parent.parent
 COPIED_FOLDERS = ("include", "src", "tests", "benchmarks", "examples")
-MODULES = ("TWEAK", "DERIVATION", "MUSIG2", "ADAPTOR", "FROST")
+MODULES = ("TWEAK", "DERIVATION", "MUSIG2", "ADAPTOR", "FROST", "BIP")
 TEST_TIMEOUT_SECONDS = 600
 FAULTS_AT_ONCE = min(4, os.cpu_count() or 1)
 
@@ -31,6 +31,7 @@ SIGN, VERIFY, ENCODING, BATCH = "src/sign.h", "src/verify.h", "src/encoding.h", 
 POINT, LIBRARY_FILE = "src/point.h", "src/p521_schnorr.c"
 GENERATOR, INVERSION, FIELD = "src/generator_multiply.h", "src/secret_inversion.h", "src/field.h"
 TWEAK, DERIVATION, ADAPTOR = "src/modules/tweak.h", "src/modules/derivation.h", "src/modules/adaptor.h"
+BIP, SHA256 = "src/modules/bip.h", "src/modules/sha256.h"
 KEY_ADDITION, OWN = "src/modules/key_addition.h", "src/modules/own_signature.h"
 MUSIG_GROUP, MUSIG_NONCE, MUSIG_SESSION = (
     "src/modules/musig2_group.h", "src/modules/musig2_nonce.h", "src/modules/musig2_session.h")
@@ -253,6 +254,39 @@ FAULTS = {
         "extended key of another version accepted": [
             Change(DERIVATION, "    if (p521_compare_public_bytes(bytes, P521_ENVELOPE_FORMAT, P521_ENVELOPE_FORMAT_BYTES)",
                    "    if (p521_compare_public_bytes(bytes, P521_ENVELOPE_FORMAT, 4u)")],
+    },
+    "test_bip.c": {
+        "first byte of a key not looked at": [
+            Change(BIP, "    if ((bytes[0] & ~(P521_BIP_PARITY_BIT | P521_BIP_X_HIGH_BIT)) != P521_BIP_CONTAINS_A_POINT) {", "    if (0) {")],
+        "first byte of a secret key not looked at": [
+            Change(BIP, "    if ((bytes[0] & ~P521_BIP_NUMBER_HIGH_BIT) != P521_BIP_CONTAINS_A_NUMBER) {", "    if (0) {")],
+        "first byte of a signature not looked at": [
+            Change(BIP, "    if ((signature[0] & ~free_bits) != (P521_BIP_CONTAINS_A_POINT | P521_BIP_CONTAINS_A_NUMBER)) {",
+                   "    if ((signature[0] & 0u) != free_bits - 7u) {")],
+        "high bit of s lost": [
+            Change(BIP, "    parts->response[0] = (unsigned char)((wire[0] & P521_BIP_NUMBER_HIGH_BIT) >> P521_BIP_NUMBER_HIGH_BIT_SHIFT);",
+                   "    parts->response[0] = 0;")],
+        "parity of a point lost": [
+            Change(BIP, "    return (unsigned char)(parity | ((unsigned)first_byte & P521_BIP_X_HIGH_BIT));",
+                   "    return (unsigned char)((parity & 0u) | ((unsigned)first_byte & P521_BIP_X_HIGH_BIT));")],
+        "challenge that does not bind the public key": [
+            Change(BIP, "    p521_bip_write_point(written_point, public_key);\n    p521_sha256_absorb(&state, written_point, sizeof(written_point));\n",
+                   "    (void)public_key;\n")],
+        "challenge under the tag of the nonce": [
+            Change(BIP, "    p521_bip_start_hash(&state, &P521_BIP_CHALLENGE_TAG);", "    p521_bip_start_hash(&state, &P521_BIP_NONCE_TAG);")],
+        "counter of the expansion that stays at zero": [Change(BIP, "        counter++;\n", "        (void)counter;\n")],
+        "length left out of the expansion": [
+            Change(BIP, "    p521_bip_write_number(encoded_number, input_length_bytes);\n    p521_sha256_absorb(&common, encoded_number, sizeof(encoded_number));\n",
+                   "    (void)input_length_bytes;\n")],
+        "nonce without the random bytes": [
+            Change(BIP, "(work->masked_secret[i] ^ work->mask[i])", "(work->masked_secret[i] ^ (work->mask[i] & 0u))")],
+        "signature given without a check": [
+            Change(BIP, "        *cause = p521_bip_verify_parts(&made, &key_point, message);", "        *cause = P521_SCHNORR_OK;")],
+        "message too long signed": [
+            Change(BIP, "    if (message_length_bytes > P521_SCHNORR_BIP_SIGNED_MESSAGE_MAX_BYTES) {", "    if (message_length_bytes == SIZE_MAX) {")],
+        "padding of a hash that forgets the longer case": [
+            Change(SHA256, "(P521_SHA256_LENGTH_FIELD_OFFSET + P521_SHA256_BLOCK_SIZE_BYTES - used_in_last_block) %\n                               P521_SHA256_BLOCK_SIZE_BYTES;",
+                   "used_in_last_block <= P521_SHA256_LENGTH_FIELD_OFFSET ? P521_SHA256_LENGTH_FIELD_OFFSET - used_in_last_block : 0u;")],
     },
     "test_adaptor.c": {
         "pre-signature without a nonce accepted": without_check(

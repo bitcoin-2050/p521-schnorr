@@ -28,7 +28,7 @@ Then:
 | --- | --- |
 | put the library in your program | [add it to your project](#add-it-to-your-project), then [sign and verify](#sign-and-verify) |
 | verify thousands of signatures | [many at once](#verify-many-signatures-at-once) |
-| sign with several people, make a tree of keys, lock a signature to a secret | [five modules](#modules) |
+| sign with several people, make a tree of keys, lock a signature to a secret, follow the draft BIP | [six modules](#modules) |
 | compare it with other signatures | [beside other signatures](#beside-other-signatures) |
 | run every test, and see what is proved | [check it yourself](#check-it-yourself) |
 
@@ -36,7 +36,7 @@ Then:
 
 **This is not post-quantum.** P-521 is an elliptic curve: a large quantum computer breaks it, as it breaks the curve Bitcoin uses today. It only has a wider margin against ordinary computers. For what must still be proved in twenty years, take [`shrincs`](https://github.com/bitcoin-2050/shrincs): its signatures rest on SHA-256 alone.
 
-**The draft can still change.** Version 1.0.0 of this library will always verify what version 1.0.0 signs. A later version, made for a later draft, may refuse it: write the version beside your signatures.
+**The draft can still change.** Every version 1 of this library verifies what version 1.0.0 signs. A version 2, made for a later draft, may refuse it: write the version beside your signatures.
 
 `verify_file` ends with 0 for a good signature, with 1 for a bad one, and with 2 when it can say nothing: a file is missing, or the key is not one. `sign_file` never replaces a signature: when `release.tar.signature` is there, it stops, and you move the old one away.
 
@@ -204,6 +204,7 @@ Each one is a header of its own, and off unless you ask for it: the library then
 | [Threshold signatures](docs/frost.md) | A key shared between members, some of whom sign for all (FROST) | **ours**: RFC 9591 has no suite for P-521 | `P521_SCHNORR_MODULE_FROST` |
 | [Adaptor signatures](docs/adaptor.md) | A signature locked to a secret, which it reveals: two payments together or not at all | draft 6 of libp521 | `P521_SCHNORR_MODULE_ADAPTOR` |
 | [Key derivation](docs/derivation.md) | A tree of keys from one seed; a watcher that finds the public ones | draft 6 of libp521 | `P521_SCHNORR_MODULE_DERIVATION` |
+| [The draft BIP](docs/bip.md) | The same signatures in the format of the draft BIP for secp521r1. The default format does not change | the draft BIP, at commit `32ad5511` | `P521_SCHNORR_MODULE_BIP` |
 
 With CMake, `-DBITCOIN2050_P521_SCHNORR_MODULE_TWEAK=ON`, and so on. In a project that adds this folder, one line before `add_subdirectory`:
 
@@ -254,28 +255,29 @@ One command builds the library and checks it, in Docker, which is all it needs:
 ./reproduce.sh --quick
 ```
 
-On two cores of a 64-bit ARM processor, it takes about seven minutes, and a few more the first time, to build its image. It prints this:
+On three cores of a 64-bit ARM processor, it takes about eight minutes, and a few more the first time, to build its image. It prints this:
 
 ```text
 check                                                   result    count                      time
-Clang, optimised, every module                          passed    128 tests            1 min 06 s
-GCC, optimised, every module                            passed    128 tests            1 min 11 s
-address and undefined-behaviour sanitizers              passed    124 tests            1 min 35 s
-the signatures published with the draft                 passed    2 tests                    51 s
-the installed library, from C and C++                   passed    2 programs                 49 s
-the installed shared library, from C and C++            passed    2 programs                 49 s
-keys, signatures and batches, against Python            passed    10 cases                    7 s
-tweaked keys, against Python                            passed    10 cases                    6 s
-derived keys, against Python                            passed    10 cases                    4 s
-joint signatures (MuSig2), against Python               passed    10 cases                   21 s
-adaptor signatures, against Python                      passed    10 cases                    7 s
-threshold signatures (FROST), against Python            passed    10 cases                   21 s
+Clang, optimised, every module                          passed    135 tests            1 min 05 s
+GCC, optimised, every module                            passed    135 tests            1 min 06 s
+address and undefined-behaviour sanitizers              passed    131 tests            1 min 33 s
+the signatures published with the draft                 passed    2 tests                    49 s
+the installed library, from C and C++                   passed    2 programs                 48 s
+the installed shared library, from C and C++            passed    2 programs                 46 s
+keys, signatures and batches, against Python            passed    10 cases                    9 s
+tweaked keys, against Python                            passed    10 cases                    8 s
+derived keys, against Python                            passed    10 cases                    5 s
+joint signatures (MuSig2), against Python               passed    10 cases                   23 s
+adaptor signatures, against Python                      passed    10 cases                    8 s
+threshold signatures (FROST), against Python            passed    10 cases                   24 s
+the format of the draft BIP, against Python             passed    10 cases                    6 s
 the comparison of two programs, on stand-ins            passed    5 tests                     0 s
 the version in Python, against the vectors of RFC 9591  passed    13 values                   0 s
 the tests of this command itself                        passed    21 tests                    1 s
-each fault to plant finds the text it changes           passed    111 faults                  0 s
+each fault to plant finds the text it changes           passed    124 faults                  0 s
 
-16 checks in 7 min 29 s: all passed.
+17 checks in 7 min 32 s: all passed.
 ```
 
 The command fails if one line fails. The compilers are at fixed versions, and once the image is built, nothing more is downloaded. The full output of each line stays in `reproduce-results`, and what each one runs is in [reproduce/checks.py](reproduce/checks.py).
@@ -304,16 +306,16 @@ To read the code, start with [src/draft.h](src/draft.h), the tags and the profil
 
 - a second version of the scheme, in Python, written from the text of the draft and sharing nothing with the C, made the 64 keys and signatures of [tests/data](tests/data/README.md): the C gives the same bytes;
 - 2,500 keys and signatures drawn at random, with 21 changed copies of each, judged by both: no difference. Run it yourself: [tests/differential](tests/differential);
-- a Rust version from the same author gives the same answer to 14,224,491 requests drawn at random, 3,771,338 of them refusals, the five modules included;
+- a Rust version from the same author gives the same answer to 14,224,491 requests drawn at random, 3,771,338 of them refusals, five of the modules included: it does not have the format of the draft BIP;
 - the seven signatures published with the draft are accepted, and the one made by a single key is reproduced ([tests/draft_vectors](tests/draft_vectors/README.md));
 - the tests pass with Clang and GCC, optimised or not, as a static and as a shared library, with glibc and with musl, with and without 128-bit integers, and under the address, undefined-behaviour and memory sanitizers;
-- 618,087 inputs made by a fuzzer for the verification and 1,255,028 for the modules, under the same sanitizers: no report;
-- the timing trial, 100,000 measurements for each operation, on 64-bit ARM and on x86-64, with Clang and with GCC: no alarm for the making of a key, `k G`, the response, signing, nor any step of the five modules, and the difference put there on purpose is seen each time;
-- 111 faults planted in the code one at a time, such as a reserved bit let through or a nonce kept after a refusal, are all caught by the tests, and so are the 110 wipes of secrets, taken out one at a time.
+- 618,087 inputs made by a fuzzer for the verification and 1,255,028 for the first five modules, under the same sanitizers: no report. Then 408,407 for the six modules together, the draft BIP included: no report;
+- the timing trial, 100,000 measurements for each operation, on 64-bit ARM and on x86-64, with Clang and with GCC: no alarm for the making of a key, `k G`, the response, signing, nor any step of the first five modules, and the difference put there on purpose is seen each time. Signing for the draft BIP was measured on 64-bit ARM, with Clang: no alarm;
+- 124 faults planted in the code one at a time, such as a reserved bit let through or a nonce kept after a refusal, are all caught by the tests, and so are the 120 wipes of secrets, taken out one at a time.
 
-The verification is proved by machine, in Rocq. For a key that `p521_schnorr_public_key_parse` read, `p521_schnorr_verify` answers `P521_SCHNORR_OK` exactly when draft 6 accepts the signature, whatever the message and the bytes given as a signature, and it touches no memory but its own and what it was given. The proof goes through every function it calls, the field, SHAKE256, the points and the product `s G - e P` with its 520 points included. Signing, the making of keys, the batch, the modules `tweak`, `derivation`, `musig2`, `adaptor` and `frost`, and the time that the code takes are tested; no proof speaks of the machine code. The proofs are in [bitcoin2050-p521-schnorr-proofs](https://github.com/bitcoin-2050/p521-schnorr-proofs), with the command that replays them.
+The verification is proved by machine, in Rocq. For a key that `p521_schnorr_public_key_parse` read, `p521_schnorr_verify` answers `P521_SCHNORR_OK` exactly when draft 6 accepts the signature, whatever the message and the bytes given as a signature, and it touches no memory but its own and what it was given. It read version 1.0.0; the files it read are the same in this one, but for the number of the version, two more answers in the list of the header, and the three lines that include the sixth module when it is asked for. The proof goes through every function it calls, the field, SHAKE256, the points and the product `s G - e P` with its 520 points included. Signing, the making of keys, the batch, the six modules, and the time that the code takes are tested; no proof speaks of the machine code. The proofs are in [bitcoin2050-p521-schnorr-proofs](https://github.com/bitcoin-2050/p521-schnorr-proofs), with the command that replays them.
 
-The tests pass on Linux and macOS on 64-bit ARM, on Linux on x86-64, on a real processor and emulated, and on Windows on x86-64, built by the compiler of Microsoft. The library was built with GCC 11 to 15 and with Clang 14, 17, 18, 19, 21 and 23.
+The tests pass on Linux and macOS on 64-bit ARM, on Linux on x86-64, on a real processor and emulated, and on Windows on x86-64, built by the compiler of Microsoft and by clang-cl. The library was built with GCC 11 to 15 and with Clang 14, 17, 18, 19, 21 and 23.
 
 On a real x86-64 processor, a Haswell of 2013 in a virtual machine, signing takes 0.27 ms with Clang 14 and 0.33 with GCC 12, verifying 0.18 and 0.22, and each signature of a batch of 256 takes 0.12 and 0.14.
 

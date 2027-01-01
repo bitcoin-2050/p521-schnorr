@@ -115,6 +115,7 @@ int main(int argument_count, char **arguments) {
         {"frost: the nonce of a member", 0, timing_put_secret_of_modules, timing_shared_nonce, &modules},
         {"frost: the share of a member, without its verification", 0, timing_put_secret_of_modules, timing_shared_share,
          &modules},
+        {"bip: signing, without its verification", 0, timing_put_secret_of_modules, timing_bip_sign_parts, &modules},
         {"control: the multiplication of verification", 1, timing_put_number_of_the_control, timing_verifier_control,
          inputs},
     };

@@ -20,12 +20,12 @@ import threading
 
 LIBRARY = pathlib.Path(__file__).resolve().parent.parent
 COPIED_FOLDERS = ("include", "src", "tests", "benchmarks", "examples")
-MODULES = ("TWEAK", "DERIVATION", "MUSIG2", "ADAPTOR", "FROST")
+MODULES = ("TWEAK", "DERIVATION", "MUSIG2", "ADAPTOR", "FROST", "BIP")
 WIPE_CALL = re.compile(
     r"^ +p521_(?:wipe|clean_stack|clean_up|clear_registers|schnorr_wipe|schnorr_[a-z0-9_]*clear)\([^;]*;\n", re.MULTILINE)
 # Every suite that records the wipes or searches the stack.
 SUITES = ("test_wiping", "test_module_wiping", "test_examples", "test_file_signer", "test_p521_schnorr",
-          "test_tweak", "test_derivation", "test_musig2", "test_adaptor", "test_frost")
+          "test_tweak", "test_derivation", "test_musig2", "test_adaptor", "test_frost", "test_bip")
 COPIES = min(4, os.cpu_count() or 1)
 TEST_TIMEOUT_SECONDS = 600
 
@@ -53,7 +53,7 @@ def make_copy(copy):
 def compile_command(copy, suite):
     return [os.environ.get("CC", "cc"), "-std=c99", "-O2", "-w", "-I", str(copy / "include"),
             *(f"-DP521_SCHNORR_MODULE_{module}" for module in MODULES),
-            '-DP521_SCHNORR_TEST_BUILD_VERSION="1.0.0"',
+            '-DP521_SCHNORR_TEST_BUILD_VERSION="1.1.0"',
             f'-DP521_SCHNORR_TEST_DATA_DIRECTORY="{copy / "tests/data"}"',
             str(copy / "tests" / f"{suite}.c"), "-o", str(copy / "suite"), "-pthread"]
 

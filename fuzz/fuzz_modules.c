@@ -10,6 +10,7 @@
  * An input too short for its reader is left out.
  */
 #include "p521_schnorr_adaptor.h"
+#include "p521_schnorr_bip.h"
 #include "p521_schnorr_derivation.h"
 #include "p521_schnorr_frost.h"
 #include "p521_schnorr_musig2.h"
@@ -17,7 +18,7 @@
 #include "fuzz_support.h"
 
 #define FUZZ_KEY_BYTES P521_SCHNORR_PUBLIC_KEY_BYTES
-#define FUZZ_READER_COUNT 5u
+#define FUZZ_READER_COUNT 6u
 
 /* What comes after the first byte. */
 typedef struct fuzz_input {
@@ -237,6 +238,39 @@ static void fuzz_key_creations(fuzz_input *input) {
     }
 }
 
+/* ---- The format of the draft BIP: a public key, a signature, a secret key, then the message. */
+
+static void fuzz_bip(fuzz_input *input) {
+    static const unsigned char auxiliary[P521_SCHNORR_AUXILIARY_BYTES] = {0};
+    const uint8_t *key_bytes = fuzz_take(input, FUZZ_KEY_BYTES);
+    const uint8_t *signature = fuzz_take(input, P521_SCHNORR_SIGNATURE_BYTES);
+    const uint8_t *secret_bytes = fuzz_take(input, P521_SCHNORR_SECRET_KEY_BYTES);
+    if (key_bytes == NULL || signature == NULL || secret_bytes == NULL) {
+        return;
+    }
+    p521_schnorr_public_key public_key;
+    if (p521_schnorr_bip_public_key_parse(&public_key, key_bytes, FUZZ_KEY_BYTES, NULL) == P521_SCHNORR_OK) {
+        unsigned char written[FUZZ_KEY_BYTES];
+        p521_schnorr_bip_public_key_serialize(&public_key, written);
+        fuzz_require(memcmp(written, key_bytes, sizeof(written)) == 0);
+        (void)p521_schnorr_bip_verify(&public_key, input->bytes, input->length, signature, P521_SCHNORR_SIGNATURE_BYTES,
+                                      NULL);
+    } else {
+        fuzz_require(fuzz_is_refused_key(&public_key));
+    }
+    p521_schnorr_secret_key secret_key;
+    if (p521_schnorr_bip_secret_key_parse(&secret_key, secret_bytes, P521_SCHNORR_SECRET_KEY_BYTES, NULL) !=
+        P521_SCHNORR_OK) {
+        fuzz_require(fuzz_is_zero(&secret_key, sizeof(secret_key)));
+        return;
+    }
+    unsigned char made[P521_SCHNORR_SIGNATURE_BYTES];
+    fuzz_require(p521_schnorr_bip_sign(&secret_key, input->bytes, input->length, auxiliary, made, NULL) ==
+                 P521_SCHNORR_OK);
+    fuzz_require(p521_schnorr_bip_verify(p521_schnorr_secret_key_public_key(&secret_key), input->bytes, input->length,
+                                         made, sizeof(made), NULL) == P521_SCHNORR_OK);
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     if (size == 0) {
         return 0;
@@ -255,8 +289,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     case 3:
         fuzz_threshold_signatures(&input);
         break;
-    default:
+    case 4:
         fuzz_key_creations(&input);
+        break;
+    default:
+        fuzz_bip(&input);
         break;
     }
     return 0;

@@ -14,6 +14,7 @@ import sys
 
 import reference
 import reference_adaptor
+import reference_bip
 import reference_derivation
 import reference_frost
 import reference_musig2
@@ -48,7 +49,7 @@ def refusal_text(name, data):
     text = "error " + name.lower().replace("_", "-")
     if name.endswith("WRONG_LENGTH"):
         text += f" length={len(data)}"
-    if name.endswith("RESERVED_BITS_SET"):
+    if name.endswith(("RESERVED_BITS_SET", "WRONG_FIRST_BYTE")):
         text += f" first_byte={data[0]}"
     return text
 
@@ -218,6 +219,63 @@ def compare_tweaks(oracle, draw):
                 answer_of(reference_tweak.public_key_add_raw_tweak, public_key, tweak_bytes))
         compare("a raw tweak of a secret", oracle.ask("p521-tweak-raw-secret", secret, tweak_bytes),
                 secret_answer_of(reference_tweak.secret_key_add_raw_tweak, secret, tweak_bytes))
+
+
+def bip_changed_signatures(signature, draw):
+    """Copies of a signature of the draft BIP, each changed in one way."""
+    def with_numbers(x_coordinate, response):
+        first_byte = signature[0] & 0x1a | x_coordinate >> 520 | response >> 520 << 2
+        return bytes([first_byte]) + (x_coordinate % 2**520).to_bytes(65, "big") + (response % 2**520).to_bytes(65, "big")
+
+    x_coordinate = (signature[0] & 1) << 520 | int.from_bytes(signature[1:66], "big")
+    response = (signature[0] >> 2 & 1) << 520 | int.from_bytes(signature[66:], "big")
+    changed = bytearray(signature)
+    changed[draw.randrange(len(changed))] ^= 1 << draw.randrange(8)
+    yield "one bit", bytes(changed)
+    yield "a drawn first byte", bytes([draw.randrange(256)]) + signature[1:]
+    yield "one byte less", signature[:-1]
+    yield "one byte more", signature + b"\0"
+    yield "a drawn point", with_numbers(draw.randrange(PRIME), response)
+    yield "a point of p", with_numbers(PRIME, response)
+    yield "a point of zero", with_numbers(0, response)
+    yield "a response of zero", with_numbers(x_coordinate, 0)
+    yield "a response of n", with_numbers(x_coordinate, ORDER)
+    yield "a response of 2^521 - 1", with_numbers(x_coordinate, 2**521 - 1)
+    yield "the opposite response", with_numbers(x_coordinate, -response % ORDER)
+
+
+def bip_verdict(public_key, message, signature):
+    try:
+        reference_bip.verify(public_key, message, signature)
+    except reference.Refusal as refusal:
+        name = str(refusal)
+        return refusal_text(name, public_key if name.startswith("PUBLIC_KEY") else signature)
+    return "ok"
+
+
+def compare_bip(oracle, draw):
+    """A key and a signature in the format of the draft BIP, and what is refused."""
+    secret = reference_bip.encode_number(draw_secret(draw))
+    message = draw.randbytes(draw.choice(MESSAGE_LENGTHS))
+    auxiliary = draw.randbytes(32)
+    public_key = reference_bip.public_key_of(secret)
+    signature = reference_bip.sign(secret, auxiliary, message)
+    compare("a public key", oracle.ask("p521-bip-public-key", secret), "ok " + public_key.hex())
+    compare("a signature", oracle.ask("p521-bip-sign", secret, auxiliary, message), "ok " + signature.hex())
+    compare("a good signature", oracle.ask("p521-bip-verify", public_key, message, signature), "ok")
+    for name, changed in bip_changed_signatures(signature, draw):
+        compare(f"a signature with {name}", oracle.ask("p521-bip-verify", public_key, message, changed),
+                bip_verdict(public_key, message, changed))
+    for changed in (bytes([draw.randrange(256)]) + secret[1:], secret[:-1], reference_bip.encode_number(0), b"\x14" + b"\xff" * 65):
+        try:
+            answer = "ok " + reference_bip.public_key_of(changed).hex()
+        except reference.Refusal as refusal:
+            answer = refusal_text(str(refusal), changed)
+        compare("a changed secret key", oracle.ask("p521-bip-public-key", changed), answer)
+    for changed in (bytes([draw.randrange(256)]) + public_key[1:], public_key[:-1], b"\x09" + b"\xff" * 65,
+                    bytes([draw.randrange(8, 12)]) + draw.randbytes(65)):
+        compare("a changed key", oracle.ask("p521-bip-verify", changed, message, signature),
+                bip_verdict(changed, message, signature))
 
 
 HARDENED = reference_derivation.HARDENED
@@ -526,7 +584,8 @@ def compare_threshold_signatures(oracle, draw):
 
 
 MODULES = {"adaptor": compare_adaptor_signatures, "derivation": compare_derivations,
-           "frost": compare_threshold_signatures, "musig2": compare_joint_signatures, "tweak": compare_tweaks}
+           "bip": compare_bip, "frost": compare_threshold_signatures, "musig2": compare_joint_signatures,
+           "tweak": compare_tweaks}
 
 
 def main():

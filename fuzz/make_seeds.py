@@ -75,6 +75,8 @@ def module_seeds():
             points = b"".join(map(reference.public_key_of, keys))
             dealt = reference_frost.deal(keys[:2], 1) + reference_frost.deal(keys[2:], 1)
             yield name, b"\x04" + context + points + proofs + dealt
+    for name, (secret, _auxiliary, message, public_key, signature) in vectors("bip_signatures.txt"):
+        yield f"bip-{name}", b"\x05" + public_key + signature + secret + message
 
 
 def write(folder, seeds):
